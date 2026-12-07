@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% block title %}Prep — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<!-- Date Navigator -->
+<div class="date-bar">
+  <a href="/?prep_date={{ prev_date }}" class="btn btn-sm">&larr; Prev</a>
+  <div class="date-bar-center">
+    <div class="date-bar-title">{{ target_date.strftime("%a, %d %b %Y") }}</div>
+    <div class="date-bar-sub">{{ day_label }}</div>
+  </div>
+  <a href="/?prep_date={{ next_date }}" class="btn btn-sm">Next &rarr;</a>
+</div>
+
+<div class="flex-between" style="margin-bottom:12px;">
+  <div class="flex-wrap">
+    <a href="/?prep_date={{ today_date }}" class="badge {% if target_date.isoformat() == today_date %}badge-primary{% endif %}">Today</a>
+    <a href="/?prep_date={{ tomorrow_date }}" class="badge {% if target_date.isoformat() == tomorrow_date %}badge-primary{% endif %}">Tomorrow</a>
+  </div>
+  <button type="button" class="btn btn-sm js-toggle-target" data-target="track-filter-box">
+    My Tracks: 2L {{ user.second_lang }} · 3L {{ user.third_lang }} · {{ user.lab_batch }}
+  </button>
+</div>
+
+<!-- Collapsible Personal Track Filter -->
+<div id="track-filter-box" class="card hidden">
+  <div class="card-header">
+    <h3 class="card-title">Filter by My Language &amp; Lab Batch</h3>
+  </div>
+  <form method="post" action="/profile/tracks">
+    <input type="hidden" name="next_url" value="/?prep_date={{ target_date.isoformat() }}" />
+    <div class="form-row form-row-3">
+      <div class="form-group">
+        <label class="form-label">2nd Language</label>
+        <select class="form-control" name="second_lang">
+          {% for lang in second_languages %}
+          <option value="{{ lang }}" {% if user.second_lang == lang %}selected{% endif %}>{{ lang }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">3rd Language</label>
+        <select class="form-control" name="third_lang">
+          {% for lang in third_languages %}
+          <option value="{{ lang }}" {% if user.third_lang == lang %}selected{% endif %}>{{ lang }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Lab Batch</label>
+        <select class="form-control" name="lab_batch">
+          {% for b in lab_batches %}
+          <option value="{{ b }}" {% if user.lab_batch == b %}selected{% endif %}>{{ b }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm">Save Track Filter</button>
+  </form>
+</div>
+
+{% if override %}
+<div class="alert {% if override.status == 'holiday' %}alert-warning{% else %}alert-info{% endif %}">
+  <strong>Schedule Update ({{ day_label }}):</strong> {{ override.note or "Updated by class admin." }}
+</div>
+{% endif %}
+
+<!-- What to Bring / Reminders -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">What to Bring &amp; Reminders</h2>
+    <a href="/add?tab=reminder" class="btn btn-sm">+ Add</a>
+  </div>
+  {% if reminders %}
+  <div class="item-list">
+    {% for r in reminders %}
+    {% set is_done = r.id in done_reminder_ids %}
+    <div class="check-row {% if is_done %}is-done{% endif %}">
+      <input
+        type="checkbox"
+        class="check-box js-check-toggle"
+        data-item-type="reminder"
+        data-item-id="{{ r.id }}"
+        {% if is_done %}checked{% endif %}
+      />
+      <div class="check-body">
+        <div class="check-title">{{ r.title }}</div>
+        {% if r.details %}
+        <div class="check-details">{{ r.details }}</div>
+        {% endif %}
+        <div class="check-meta">
+          <span class="badge badge-primary">{{ r.category }}</span>
+          {% if r.track != 'All' %}<span class="badge badge-warning">{{ r.track }}</span>{% endif %}
+          <span class="text-muted">by {{ r.created_by.display_name }}</span>
+          {% if user.role == 'admin' or r.created_by_id == user.id %}
+          <form method="post" action="/items/reminder/{{ r.id }}/delete" style="margin:0; margin-left:auto;">
+            <input type="hidden" name="next_url" value="/?prep_date={{ target_date.isoformat() }}" />
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No packing items or reminders for this day yet.</div>
+  {% endif %}
+</div>
+
+<!-- Homework Due -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Homework &amp; Activities Due</h2>
+    <a href="/add?tab=homework" class="btn btn-sm">+ Add</a>
+  </div>
+  {% if homeworks %}
+  <div class="item-list">
+    {% for hw in homeworks %}
+    {% set is_done = hw.id in done_hw_ids %}
+    <div class="check-row {% if is_done %}is-done{% endif %}">
+      <input
+        type="checkbox"
+        class="check-box js-check-toggle"
+        data-item-type="homework"
+        data-item-id="{{ hw.id }}"
+        {% if is_done %}checked{% endif %}
+      />
+      <div class="check-body">
+        <div class="check-title">{{ hw.subject }}: {{ hw.title }}</div>
+        {% if hw.instructions %}
+        <div class="check-details">{{ hw.instructions }}</div>
+        {% endif %}
+        <div class="check-meta">
+          <span class="badge badge-success">{{ hw.submission_format }}</span>
+          {% if hw.track != 'All' %}<span class="badge badge-warning">{{ hw.track }}</span>{% endif %}
+          <span class="text-muted">by {{ hw.created_by.display_name }}</span>
+          {% if user.role == 'admin' or hw.created_by_id == user.id %}
+          <form method="post" action="/items/homework/{{ hw.id }}/delete" style="margin:0; margin-left:auto;">
+            <input type="hidden" name="next_url" value="/?prep_date={{ target_date.isoformat() }}" />
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No homework due on {{ target_date.strftime("%d %b") }}.</div>
+  {% endif %}
+
+  {% if upcoming_hw %}
+  <div class="section-title">Coming Up Next 7 Days</div>
+  <div class="item-list">
+    {% for hw in upcoming_hw %}
+    <div class="check-row">
+      <div class="check-body">
+        <div class="check-title">{{ hw.subject }}: {{ hw.title }}</div>
+        <div class="check-meta">
+          <span class="badge badge-primary">Due {{ hw.due_date.strftime("%a, %d %b") }}</span>
+          <span class="badge">{{ hw.submission_format }}</span>
+          {% if hw.track != 'All' %}<span class="badge badge-warning">{{ hw.track }}</span>{% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<!-- Upcoming Tests -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Upcoming Tests &amp; Assessments</h2>
+    <a href="/add?tab=test" class="btn btn-sm">+ Add</a>
+  </div>
+  {% if tests %}
+  <div class="item-list">
+    {% for t in tests %}
+    <div class="check-row">
+      <div class="check-body">
+        <div class="check-title">{{ t.subject }} — {{ t.title }}</div>
+        {% if t.portions %}
+        <div class="check-details">Portions: {{ t.portions }}</div>
+        {% endif %}
+        <div class="check-meta">
+          <span class="badge badge-danger">{{ t.test_date.strftime("%a, %d %b") }}</span>
+          {% if t.track != 'All' %}<span class="badge badge-warning">{{ t.track }}</span>{% endif %}
+          {% if user.role == 'admin' or t.created_by_id == user.id %}
+          <form method="post" action="/items/test/{{ t.id }}/delete" style="margin:0; margin-left:auto;">
+            <input type="hidden" name="next_url" value="/?prep_date={{ target_date.isoformat() }}" />
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No tests scheduled in the next 7 days.</div>
+  {% endif %}
+</div>
+
+<!-- Timetable -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Timetable ({{ day_label }})</h2>
+    {% if user.role == 'admin' %}
+    <a href="/board?section=admin" class="btn btn-sm">Edit</a>
+    {% endif %}
+  </div>
+  {% if timetable %}
+  <div class="period-list">
+    {% for p in timetable %}
+    <div class="period-chip">
+      <div class="period-num">Period {{ p.period_number }}</div>
+      <div class="period-sub">{{ p.subject }}</div>
+      {% if p.notes %}<div class="text-muted">{{ p.notes }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No timetable periods configured for this day yet.</div>
+  {% endif %}
+</div>
+
+<!-- Copy WhatsApp Digest -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Share Daily Digest</h2>
+    <button type="button" class="btn btn-primary btn-sm js-copy-digest" data-target="wa-digest-box">
+      Copy for WhatsApp
+    </button>
+  </div>
+  <textarea id="wa-digest-box" class="form-control" rows="6" readonly>{{ digest_text }}</textarea>
+</div>
+{% endblock %}

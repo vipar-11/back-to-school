@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Daily Log — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<div class="date-bar">
+  <a href="/daily?log_date={{ prev_date }}" class="btn btn-sm">&larr; Prev</a>
+  <div class="date-bar-center">
+    <div class="date-bar-title">{{ target_date.strftime("%a, %d %b %Y") }}</div>
+    <div class="date-bar-sub">What Happened in Class</div>
+  </div>
+  <a href="/daily?log_date={{ next_date }}" class="btn btn-sm">Next &rarr;</a>
+</div>
+
+<div class="flex-between" style="margin-bottom:12px;">
+  <a href="/daily?log_date={{ today_date }}" class="badge badge-primary">Jump to Today</a>
+  <a href="/add?tab=daily" class="btn btn-primary btn-sm">+ Log Class Recap</a>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Classwork Summary</h2>
+  </div>
+  {% if logs %}
+  <div class="item-list">
+    {% for entry in logs %}
+    <div class="check-row">
+      <div class="check-body">
+        <div class="check-title">{{ entry.subject }}</div>
+        <div class="check-details">{{ entry.summary }}</div>
+        <div class="check-meta">
+          {% if entry.track != 'All' %}<span class="badge badge-warning">{{ entry.track }}</span>{% endif %}
+          <span class="text-muted">by {{ entry.created_by.display_name }}</span>
+          {% if user.role == 'admin' or entry.created_by_id == user.id %}
+          <form method="post" action="/daily/{{ entry.id }}/delete" style="margin:0; margin-left:auto;">
+            <input type="hidden" name="next_url" value="/daily?log_date={{ target_date.isoformat() }}" />
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No class recap logged for {{ target_date.strftime("%d %b") }} yet.</div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Notes &amp; Files Shared on {{ target_date.strftime("%d %b") }}</h2>
+    <a href="/add?tab=vault" class="btn btn-sm">+ Upload</a>
+  </div>
+  {% if notes %}
+  <div class="item-list">
+    {% for n in notes %}
+    <a href="/vault/{{ n.id }}" class="check-row" style="text-decoration:none; color:inherit;">
+      <div class="check-body">
+        <div class="check-title">{{ n.subject }}: {{ n.title }}</div>
+        <div class="check-meta">
+          <span class="badge badge-primary">{{ n.resource_type }}</span>
+          {% if n.chapter %}<span class="badge">{{ n.chapter }}</span>{% endif %}
+          <span class="text-muted">{{ n.attachments|length }} file(s)</span>
+        </div>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No notes or worksheets uploaded for this date.</div>
+  {% endif %}
+</div>
+
+{% if hw_assigned_today %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Homework Posted on {{ target_date.strftime("%d %b") }}</h2>
+  </div>
+  <div class="item-list">
+    {% for hw in hw_assigned_today %}
+    <div class="check-row">
+      <div class="check-body">
+        <div class="check-title">{{ hw.subject }}: {{ hw.title }}</div>
+        {% if hw.instructions %}<div class="check-details">{{ hw.instructions }}</div>{% endif %}
+        <div class="check-meta">
+          <span class="badge badge-primary">Due {{ hw.due_date.strftime("%a, %d %b") }}</span>
+          <span class="badge">{{ hw.submission_format }}</span>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

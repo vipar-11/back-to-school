@@ -1,0 +1,325 @@
+{% extends "base.html" %}
+{% block title %}Class Board — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<div class="tabs">
+  <a href="/board?section=notebooks" class="tab-pill {% if section == 'notebooks' %}active{% endif %}">Notebook Status</a>
+  <a href="/board?section=lostfound" class="tab-pill {% if section == 'lostfound' %}active{% endif %}">Lost &amp; Found</a>
+  <a href="/board?section=info" class="tab-pill {% if section == 'info' %}active{% endif %}">School Info</a>
+  {% if user.role == 'admin' %}
+  <a href="/board?section=admin" class="tab-pill {% if section == 'admin' %}active{% endif %}">Admin &amp; Timetable</a>
+  {% endif %}
+</div>
+
+<!-- 1. Notebook Status -->
+{% if section == 'notebooks' %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Where Are Our Notebooks?</h2>
+    <button type="button" class="btn btn-sm js-toggle-target" data-target="nb-add-form">+ Add Notebook</button>
+  </div>
+  <div id="nb-add-form" class="hidden" style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border);">
+    <form method="post" action="/board/notebooks">
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label">Subject</label>
+          <select class="form-control" name="subject">
+            {% for s in subjects %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Notebook Name</label>
+          <input class="form-control" name="notebook_name" placeholder="e.g., Science Lab Record" required />
+        </div>
+      </div>
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label">Current Status</label>
+          <select class="form-control" name="status">
+            {% for st in notebook_statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Note (optional)</label>
+          <input class="form-control" name="note" placeholder="e.g., Submitted for correction" />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Save Notebook</button>
+    </form>
+  </div>
+
+  {% if notebooks %}
+  <div class="item-list">
+    {% for nb in notebooks %}
+    <div class="check-row">
+      <div class="check-body">
+        <div class="flex-between">
+          <div class="check-title">{{ nb.subject }} — {{ nb.notebook_name }}</div>
+          <span class="badge {% if nb.status == 'With Students' %}badge-success{% elif nb.status == 'Submitted to Teacher' %}badge-warning{% else %}badge-primary{% endif %}">
+            {{ nb.status }}
+          </span>
+        </div>
+        {% if nb.note %}<div class="check-details">{{ nb.note }}</div>{% endif %}
+        <div class="check-meta mt-8">
+          <form method="post" action="/board/notebooks/{{ nb.id }}/status" class="flex-wrap" style="margin:0;">
+            <select name="status" class="form-control" style="width:auto; min-height:34px; padding:4px 8px; font-size:0.8rem;">
+              {% for st in notebook_statuses %}
+              <option value="{{ st }}" {% if nb.status == st %}selected{% endif %}>{{ st }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-sm">Update</button>
+          </form>
+          {% if user.role == 'admin' or nb.updated_by_id == user.id %}
+          <form method="post" action="/board/notebooks/{{ nb.id }}/delete" style="margin:0; margin-left:auto;">
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No notebooks tracked yet. Add one so everyone knows if a notebook is submitted or with students.</div>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- 2. Lost & Found -->
+{% if section == 'lostfound' %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Lost &amp; Found</h2>
+    <button type="button" class="btn btn-sm js-toggle-target" data-target="lf-add-form">+ Post Item</button>
+  </div>
+  <div id="lf-add-form" class="hidden" style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border);">
+    <form method="post" action="/board/lostfound">
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label">Type</label>
+          <select class="form-control" name="item_type">
+            <option value="Lost">Lost</option>
+            <option value="Found">Found</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Item Title</label>
+          <input class="form-control" name="title" placeholder="e.g., Blue Geometry Box / Math Textbook" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description</label>
+        <textarea class="form-control" name="description" placeholder="Where it was last seen or identifying details..."></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Post Item</button>
+    </form>
+  </div>
+
+  {% if lost_found %}
+  <div class="item-list">
+    {% for item in lost_found %}
+    <div class="check-row {% if item.status == 'Resolved' %}is-done{% endif %}">
+      <div class="check-body">
+        <div class="flex-between">
+          <div class="check-title">{{ item.title }}</div>
+          <span class="badge {% if item.item_type == 'Lost' %}badge-danger{% else %}badge-success{% endif %}">{{ item.item_type }}</span>
+        </div>
+        {% if item.description %}<div class="check-details">{{ item.description }}</div>{% endif %}
+        <div class="check-meta mt-8">
+          <span class="badge">{{ item.status }}</span>
+          <span class="text-muted">by {{ item.created_by.display_name }}</span>
+          <form method="post" action="/board/lostfound/{{ item.id }}/toggle" style="margin:0; margin-left:auto;">
+            <button type="submit" class="btn btn-sm">
+              {% if item.status == 'Open' %}Mark Resolved{% else %}Reopen{% endif %}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No lost or found items posted.</div>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- 3. School Info & Parent FAQs -->
+{% if section == 'info' %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">School Info &amp; Quick Links</h2>
+    <button type="button" class="btn btn-sm js-toggle-target" data-target="info-add-form">+ Add Info</button>
+  </div>
+  <div id="info-add-form" class="hidden" style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border);">
+    <form method="post" action="/board/info">
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label">Category</label>
+          <select class="form-control" name="category">
+            {% for c in info_categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Title</label>
+          <input class="form-control" name="title" placeholder="e.g., Fee Portal Link / Leave Procedure" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Details</label>
+        <textarea class="form-control" name="content" placeholder="Steps, timings, or helpful notes..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">URL (optional)</label>
+        <input class="form-control" type="url" name="url" placeholder="https://..." />
+      </div>
+      {% if user.role == 'admin' %}
+      <div class="form-group">
+        <label style="display:flex; align-items:center; gap:8px; font-size:0.86rem;">
+          <input type="checkbox" name="pinned" value="true" /> Pin to top
+        </label>
+      </div>
+      {% endif %}
+      <button type="submit" class="btn btn-primary btn-sm">Save Info Card</button>
+    </form>
+  </div>
+
+  {% if school_info %}
+  <div class="item-list">
+    {% for info in school_info %}
+    <div class="check-row">
+      <div class="check-body">
+        <div class="flex-between">
+          <div class="check-title">{% if info.pinned %}&#128204; {% endif %}{{ info.title }}</div>
+          <span class="badge badge-primary">{{ info.category }}</span>
+        </div>
+        {% if info.content %}<div class="check-details">{{ info.content }}</div>{% endif %}
+        <div class="check-meta mt-8">
+          {% if info.url %}
+          <a href="{{ info.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Open Link</a>
+          {% endif %}
+          {% if user.role == 'admin' or info.created_by_id == user.id %}
+          <form method="post" action="/board/info/{{ info.id }}/delete" style="margin:0; margin-left:auto;">
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">No school info cards added yet. Save portal links, timings, and procedures here.</div>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- 4. Admin & Timetable -->
+{% if section == 'admin' and user.role == 'admin' %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Class Invite Code</h2>
+    <form method="post" action="/board/admin/rotate-invite" style="margin:0;">
+      <button type="submit" class="btn btn-sm">Rotate Code</button>
+    </form>
+  </div>
+  <div class="alert alert-info mb-0">
+    Class: <strong>{{ user.classroom.name }}</strong> · Invite Code: <strong style="font-size:1.1rem; letter-spacing:0.08em;">{{ user.classroom.invite_code }}</strong>
+  </div>
+</div>
+
+<div class="card">
+  <h2 class="card-title" style="margin-bottom:12px;">Schedule Override (Holiday / Half-Day / Saturday)</h2>
+  <form method="post" action="/board/admin/override">
+    <div class="form-row form-row-2">
+      <div class="form-group">
+        <label class="form-label">Date</label>
+        <input class="form-control" type="date" name="target_date" value="{{ today_iso }}" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Schedule Status</label>
+        <select class="form-control" name="status">
+          {% for code, label in override_statuses %}
+          <option value="{{ code }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Announcement Note</label>
+      <input class="form-control" name="note" placeholder="e.g., Rain holiday / Wear House Uniform for Sports Day" />
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm">Save Override</button>
+  </form>
+
+  {% if day_overrides %}
+  <div class="section-title">Upcoming Overrides</div>
+  <div class="item-list">
+    {% for ov in day_overrides %}
+    <div class="check-row">
+      <div class="check-body">
+        <div class="check-title">{{ ov.target_date.strftime("%a, %d %b %Y") }} — {{ ov.status }}</div>
+        {% if ov.note %}<div class="check-details">{{ ov.note }}</div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2 class="card-title" style="margin-bottom:12px;">Timetable Builder</h2>
+  <form method="post" action="/board/admin/timetable">
+    <div class="form-row form-row-3">
+      <div class="form-group">
+        <label class="form-label">Day</label>
+        <select class="form-control" name="day_type">
+          {% for d in day_types %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Period #</label>
+        <input class="form-control" type="number" name="period_number" min="1" max="12" value="1" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Subject</label>
+        <select class="form-control" name="subject">
+          {% for s in subjects %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Notes (optional)</label>
+      <input class="form-control" name="notes" placeholder="e.g., Lab Batch 1 / Bring Graph Book" />
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm">Add Period</button>
+  </form>
+
+  {% if timetable_entries %}
+  <div class="section-title">Configured Periods</div>
+  <div class="item-list">
+    {% for t in timetable_entries %}
+    <div class="check-row">
+      <div class="check-body">
+        <div class="flex-between">
+          <strong>{{ t.day_type }} · Period {{ t.period_number }}: {{ t.subject }}</strong>
+          <form method="post" action="/board/admin/timetable/{{ t.id }}/delete" style="margin:0;">
+            <button type="submit" class="btn btn-sm btn-danger">Remove</button>
+          </form>
+        </div>
+        {% if t.notes %}<div class="text-muted">{{ t.notes }}</div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

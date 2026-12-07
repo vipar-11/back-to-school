@@ -1,0 +1,19 @@
+Subject: Mathematics
+Chapter: Chapter 5 - Linear Equations in One Variable
+Topic: Board Notes & Key Steps
+
+1. Definition
+   An equation of the form ax + b = 0, where a != 0, is a linear equation in one variable.
+
+2. Transposition Rule
+   - Moving a positive term across '=' makes it negative.
+   - Moving a multiplier across '=' makes it a divisor.
+
+3. Worked Example (Classwork)
+   Solve: 3x - 7 = 14
+   Step 1: Add 7 to both sides -> 3x = 21
+   Step 2: Divide both sides by 3 -> x = 7
+
+4. Practice Questions Assigned for Homework (Questions Only)
+   - Exercise 5.2: Q1 (a, c), Q3, and Q5
+   - Complete in Homework Notebook before Thursday.

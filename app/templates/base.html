@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  {% if user %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">CH</span>
+        <span>
+          {{ app_name }}
+          <span class="brand-sub">{{ user.classroom.name }}</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <span class="badge {% if user.role == 'admin' %}badge-primary{% endif %}">
+          {{ user.display_name }}{% if user.role == 'admin' %} · Admin{% endif %}
+        </span>
+        <form method="post" action="/auth/logout" style="margin:0;">
+          <button type="submit" class="btn btn-sm">Log out</button>
+        </form>
+      </div>
+    </div>
+  </header>
+  {% endif %}
+
+  <main class="{% if user %}container{% else %}auth-container{% endif %}">
+    {% block content %}{% endblock %}
+  </main>
+
+  {% if user %}
+  <nav class="bottom-nav" aria-label="Primary Navigation">
+    <div class="bottom-nav-inner">
+      <a href="/" class="nav-item {% if active_tab == 'prep' %}active{% endif %}">
+        <span class="nav-icon">&#9745;</span>
+        <span>Prep</span>
+      </a>
+      <a href="/daily" class="nav-item {% if active_tab == 'daily' %}active{% endif %}">
+        <span class="nav-icon">&#128197;</span>
+        <span>Daily</span>
+      </a>
+      <a href="/add" class="nav-item nav-item-add {% if active_tab == 'add' %}active{% endif %}" aria-label="Quick Add">
+        <span class="nav-add-circle">+</span>
+      </a>
+      <a href="/vault" class="nav-item {% if active_tab == 'vault' %}active{% endif %}">
+        <span class="nav-icon">&#128193;</span>
+        <span>Vault</span>
+      </a>
+      <a href="/board" class="nav-item {% if active_tab == 'board' %}active{% endif %}">
+        <span class="nav-icon">&#9776;</span>
+        <span>Board</span>
+      </a>
+    </div>
+  </nav>
+  {% endif %}
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
