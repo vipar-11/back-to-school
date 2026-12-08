@@ -1,16 +1,16 @@
 # ClassHub
 
-A mobile-first Python web application (**FastAPI + Jinja2 + self-contained CSS/JS + SQLite**) designed to solve everyday student and parent coordination problems: daily prep checklists, "what happened in class" recaps, searchable notes/worksheets, exam portions, notebook tracking, and school FAQs.
+A simple, mobile-first Python web application (**FastAPI + Jinja2 + self-contained CSS/JS + SQLite**) for students and parents to share, organize, and find class updates.
 
-## Key Features
+## Simple 2-Screen Design
 - **Zero External CDN Dependencies:** Self-contained CSS and vanilla JS so it loads reliably even in offline or sandboxed environments.
-- **Mobile-First 5-Tab Layout:**
-  1. **Prep (Home):** Track-filtered (2L, 3L, Lab Batch) daily prep dashboard with timetable, checkable "What to Bring" reminders, Homework due (questions/instructions only), upcoming tests, and a 1-tap **Copy for WhatsApp** digest.
-  2. **Daily Log:** Date-wise "What Happened Today" recap with linked notes and homework.
-  3. **Vault:** Searchable & filterable repository for Class Notes, Textbook Markings, Worksheets, Exam Portions, and Past Papers. Supports multi-file uploads (**text, Markdown, CSV, images, PDFs, MS Office `.doc/.docx/.xls/.xlsx/.ppt/.pptx`**, etc.) with inline preview for text and images.
-  4. **Quick Add (`+`):** Unified form with optional **OpenAI-compatible AI Smart Fill** (works with OpenAI, Groq, DeepSeek, Ollama, OpenRouter, etc.). Automatically falls back to pure manual mode when `AI_API_KEY` is not set.
-  5. **Class Board:** Notebook submission tracker (*With Students / Submitted to Teacher / In Class Cupboard*), Lost & Found, School Info & FAQs, and Admin tools (timetable builder, holiday/half-day/Saturday overrides, invite code management).
-- **Clean Start (No Pre-Populated Data):** The database starts completely empty. On first launch, visit `/auth` to create your class and admin account.
+- **Simple Sign Up:** Invite code, name, username, and password — no extra upfront configuration.
+- **Two Core Screens Post-Login:**
+  1. **Browse & Search (`/`):** View, filter (by category & subject), search (by keyword/tag), and check off items in one unified feed. Tap any post to view full details, inline text/image previews, and file downloads.
+  2. **Post / Upload (`/post`):** One unified interface to post homework, reminders, class notes, worksheets, exam portions, daily recaps, or school info — with multi-file upload support (**text, Markdown, CSV, images, PDFs, MS Office `.doc/.docx/.xls/.xlsx/.ppt/.pptx`**, etc.).
+     - **With AI (Optional):** Paste raw text and click **Auto-Categorize with AI** to automatically fill category, subject, title, date, and tags.
+     - **Without AI (Manual Mode):** Leave `AI_API_KEY` empty and fill the same clean form manually.
+- **Clean Start (No Pre-Populated Data):** Starts with an empty database and a first-time admin setup flow at `/auth`.
 
 ## Quick Start
 
@@ -26,7 +26,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-Open `http://127.0.0.1:8000` in your browser (or mobile emulator).
+Open `http://127.0.0.1:8000` in your browser.
 
 ## Configuration (`config.ini` + `.env`)
 - **Application settings** (app name, database URL, upload directory, AI provider base URL & model) live in `config.ini`.

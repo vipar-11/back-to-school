@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Post / Upload — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<!-- Optional AI Auto-Categorize (Graceful Fallback when not configured) -->
+{% if ai_available %}
+<div class="ai-panel">
+  <div class="flex-between" style="margin-bottom:6px;">
+    <strong style="font-size:0.92rem; color:var(--primary);">AI Auto-Categorize (Optional)</strong>
+    <span class="badge badge-primary">OpenAI-Compatible</span>
+  </div>
+  <textarea
+    id="js-ai-raw-text"
+    class="form-control"
+    rows="3"
+    placeholder="Paste any class message, homework note, or reminder here — AI will pick the category, subject, title, date, and tags..."
+  ></textarea>
+  <div class="flex-between mt-8">
+    <span id="js-ai-status" class="text-muted">Review fields below before posting.</span>
+    <button type="button" id="js-ai-categorize-btn" class="btn btn-primary btn-sm">
+      Auto-Categorize with AI
+    </button>
+  </div>
+</div>
+{% else %}
+<div class="ai-panel-muted">
+  <strong>Manual Mode:</strong> AI Auto-Categorize is off (no <code>AI_API_KEY</code> in <code>.env</code>). Fill the form below directly.
+</div>
+{% endif %}
+
+<!-- Single Unified Post / Upload Form -->
+<div class="card">
+  <h2 class="card-title" style="margin-bottom:14px;">Post or Upload Content</h2>
+  <form id="unified-post-form" method="post" action="/post" enctype="multipart/form-data">
+    <div class="form-row form-row-2">
+      <div class="form-group">
+        <label class="form-label" for="category">Category</label>
+        <select class="form-control" id="category" name="category">
+          {% for cat in categories %}
+          <option value="{{ cat }}">{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="subject">Subject</label>
+        <select class="form-control" id="subject" name="subject">
+          {% for s in subjects %}
+          <option value="{{ s }}">{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="title">Title</label>
+      <input class="form-control" id="title" name="title" placeholder="Short, clear title..." required />
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="content">Details / Instructions / Notes</label>
+      <textarea
+        class="form-control"
+        id="content"
+        name="content"
+        rows="4"
+        placeholder="Add homework questions (no answers), packing reminders, class recap, or exam portions..."
+      ></textarea>
+    </div>
+
+    <div class="form-row form-row-2">
+      <div class="form-group">
+        <label class="form-label" for="relevant_date">Relevant Date (optional)</label>
+        <input class="form-control" id="relevant_date" type="date" name="relevant_date" value="{{ today_iso }}" />
+        <div class="form-hint">Due date, test date, reminder date, or class date.</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="tags">Tags (optional)</label>
+        <input class="form-control" id="tags" name="tags" placeholder="e.g., Chapter 5, Batch 1, A4 Sheet" />
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="external_url">Reference Link (optional)</label>
+      <input class="form-control" id="external_url" type="url" name="external_url" placeholder="https://..." />
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="files">Attach Files (optional, multiple allowed)</label>
+      <input class="form-control" id="files" type="file" name="files" multiple />
+      <div class="form-hint">Supported: {{ allowed_extensions }}</div>
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-block">Post to Class</button>
+  </form>
+</div>
+{% endblock %}

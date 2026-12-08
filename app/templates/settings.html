@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Class Invite Code — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Class Invite Code</h2>
+    <form method="post" action="/settings/rotate-invite" style="margin:0;">
+      <button type="submit" class="btn btn-sm">Rotate Code</button>
+    </form>
+  </div>
+  <p class="text-muted" style="margin-top:0;">
+    Share this invite code with students and parents in <strong>{{ user.classroom.name }}</strong> so they can sign up.
+  </p>
+  <div class="alert alert-info mb-0" style="text-align:center;">
+    <strong style="font-size:1.35rem; letter-spacing:0.12em;">{{ user.classroom.invite_code }}</strong>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}{{ post.title }} — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<div class="flex-between" style="margin-bottom:12px;">
+  <a href="/" class="btn btn-sm">&larr; Back to Browse</a>
+  {% if user.role == 'admin' or post.created_by_id == user.id %}
+  <form method="post" action="/posts/{{ post.id }}/delete" style="margin:0;">
+    <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card post-card {% if is_done %}is-done{% endif %}">
+  <div class="flex-wrap" style="margin-bottom:8px;">
+    <span class="badge {% if post.category == 'Homework' %}badge-success{% elif post.category == 'Reminder / Bring' %}badge-warning{% elif post.category == 'Test / Exam' %}badge-danger{% else %}badge-primary{% endif %}">
+      {{ post.category }}
+    </span>
+    <span class="badge">{{ post.subject }}</span>
+    {% if post.relevant_date %}
+    <span class="badge badge-primary">{{ post.relevant_date.strftime("%a, %d %b %Y") }}</span>
+    {% endif %}
+    {% if post.tags %}
+    <span class="badge">{{ post.tags }}</span>
+    {% endif %}
+  </div>
+
+  <div style="display:flex; align-items:flex-start; gap:10px;">
+    {% if post.category in ['Homework', 'Reminder / Bring', 'Test / Exam'] %}
+    <input
+      type="checkbox"
+      class="check-box js-done-toggle"
+      data-post-id="{{ post.id }}"
+      title="Mark as done"
+      {% if is_done %}checked{% endif %}
+    />
+    {% endif %}
+    <h1 class="check-title" style="margin:0 0 6px; font-size:1.25rem;">{{ post.title }}</h1>
+  </div>
+
+  <div class="text-muted" style="margin-bottom:12px;">
+    Shared by {{ post.created_by.display_name }}
+  </div>
+
+  {% if post.content %}
+  <div class="check-details" style="font-size:0.95rem; color:var(--text);">{{ post.content }}</div>
+  {% endif %}
+
+  {% if post.external_url %}
+  <div class="mt-12">
+    <a href="{{ post.external_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">
+      Open Link &rarr;
+    </a>
+  </div>
+  {% endif %}
+</div>
+
+{% if post.attachments %}
+<div class="section-title">Attachments ({{ post.attachments|length }})</div>
+{% for att in post.attachments %}
+{% set prev = previews.get(att.id, {"kind": "file"}) %}
+<div class="card">
+  <div class="flex-between" style="margin-bottom:10px;">
+    <div>
+      <strong>{{ att.original_filename }}</strong>
+      <div class="text-muted">{{ att.file_size|filesize }} · {{ att.content_type }}</div>
+    </div>
+    <a href="/attachments/{{ att.id }}" class="btn btn-sm btn-primary">Download</a>
+  </div>
+
+  {% if prev.kind == 'text' %}
+  <pre class="preview-box">{{ prev.content }}</pre>
+  {% if prev.truncated %}
+  <div class="form-hint">Preview truncated. Download the file to view the complete text.</div>
+  {% endif %}
+  {% elif prev.kind == 'image' %}
+  <img src="/attachments/{{ att.id }}?inline=true" alt="{{ att.original_filename }}" class="preview-img" />
+  {% else %}
+  <div class="text-muted">Inline preview not available for this format. Use Download to open.</div>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

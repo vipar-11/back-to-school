@@ -8,12 +8,11 @@ from app.auth import (
     SESSION_COOKIE,
     SESSION_MAX_AGE,
     create_session_token,
-    get_current_user,
     get_optional_user,
     hash_password,
+    require_admin,
     verify_password,
 )
-from app.constants import LAB_BATCHES, SECOND_LANGUAGES, THIRD_LANGUAGES
 from app.database import get_db
 from app.models import ClassRoom, User
 from app.templates_env import templates
@@ -34,18 +33,14 @@ def auth_page(
         return RedirectResponse(url="/", status_code=303)
 
     user_count = db.scalar(select(func.count(User.id))) or 0
-    is_first_setup = user_count == 0
     return templates.TemplateResponse(
         request,
         "auth.html",
         {
-            "is_first_setup": is_first_setup,
+            "is_first_setup": user_count == 0,
             "error": error,
             "notice": notice,
             "tab": tab,
-            "second_languages": SECOND_LANGUAGES,
-            "third_languages": THIRD_LANGUAGES,
-            "lab_batches": LAB_BATCHES,
         },
     )
 
@@ -83,15 +78,12 @@ def first_time_setup(
         display_name=clean_display,
         password_hash=hash_password(password),
         role="admin",
-        second_lang="All",
-        third_lang="All",
-        lab_batch="All",
     )
     db.add(admin_user)
     db.commit()
     db.refresh(admin_user)
 
-    resp = RedirectResponse(url="/?notice=Class+created!+Share+your+invite+code+from+Class+Board.", status_code=303)
+    resp = RedirectResponse(url="/?notice=Class+created!+Share+your+invite+code+from+Settings.", status_code=303)
     resp.set_cookie(
         SESSION_COOKIE,
         create_session_token(admin_user.id),
@@ -108,9 +100,6 @@ def register_member(
     display_name: str = Form(...),
     username: str = Form(...),
     password: str = Form(...),
-    second_lang: str = Form("All"),
-    third_lang: str = Form("All"),
-    lab_batch: str = Form("All"),
     db: Session = Depends(get_db),
 ):
     classroom = db.scalar(
@@ -136,15 +125,12 @@ def register_member(
         display_name=display_name.strip() or clean_user,
         password_hash=hash_password(password),
         role="member",
-        second_lang=second_lang if second_lang in SECOND_LANGUAGES else "All",
-        third_lang=third_lang if third_lang in THIRD_LANGUAGES else "All",
-        lab_batch=lab_batch if lab_batch in LAB_BATCHES else "All",
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    resp = RedirectResponse(url="/?notice=Welcome+to+ClassHub!", status_code=303)
+    resp = RedirectResponse(url="/?notice=Welcome!", status_code=303)
     resp.set_cookie(
         SESSION_COOKIE,
         create_session_token(user.id),
@@ -183,18 +169,28 @@ def logout_user():
     return resp
 
 
-@router.post("/profile/tracks")
-def update_tracks(
-    second_lang: str = Form("All"),
-    third_lang: str = Form("All"),
-    lab_batch: str = Form("All"),
-    next_url: str = Form("/"),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+@router.get("/settings", response_class=HTMLResponse)
+def admin_settings(
+    request: Request,
+    notice: str = "",
+    user: User = Depends(require_admin),
 ):
-    user.second_lang = second_lang if second_lang in SECOND_LANGUAGES else "All"
-    user.third_lang = third_lang if third_lang in THIRD_LANGUAGES else "All"
-    user.lab_batch = lab_batch if lab_batch in LAB_BATCHES else "All"
+    return templates.TemplateResponse(
+        request,
+        "settings.html",
+        {
+            "user": user,
+            "active_tab": "settings",
+            "notice": notice,
+        },
+    )
+
+
+@router.post("/settings/rotate-invite")
+def rotate_invite_code(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    user.classroom.invite_code = secrets.token_hex(3).upper()
     db.commit()
-    safe_next = next_url if next_url.startswith("/") else "/"
-    return RedirectResponse(url=safe_next, status_code=303)
+    return RedirectResponse(url="/settings?notice=Invite+code+rotated.", status_code=303)

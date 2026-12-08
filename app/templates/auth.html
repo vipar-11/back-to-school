@@ -5,7 +5,7 @@
 <div style="text-align:center; margin-bottom:20px;">
   <div class="brand-mark" style="width:48px;height:48px;font-size:1.2rem;margin:0 auto 10px;">CH</div>
   <h1 style="margin:0 0 4px; font-size:1.45rem;">{{ app_name }}</h1>
-  <p class="text-muted" style="margin:0;">Private class organizer for homework, notes, and daily prep</p>
+  <p class="text-muted" style="margin:0;">Simple class hub to post, upload, browse &amp; search updates</p>
 </div>
 
 {% if error %}
@@ -22,7 +22,7 @@
     <span class="badge badge-primary">Admin</span>
   </div>
   <p class="text-muted" style="margin-top:0;">
-    No class has been created yet. Set up your class and admin account below.
+    Create your class and admin account to get started.
   </p>
   <form method="post" action="/auth/setup">
     <div class="form-group">
@@ -32,10 +32,10 @@
     <div class="form-group">
       <label class="form-label" for="invite_code">Class Invite Code (optional)</label>
       <input class="form-control" id="invite_code" name="invite_code" placeholder="Leave blank to auto-generate" />
-      <div class="form-hint">Share this code with students &amp; parents in your class so they can join.</div>
+      <div class="form-hint">Share this code with students &amp; parents so they can join.</div>
     </div>
     <div class="form-group">
-      <label class="form-label" for="display_name">Your Display Name</label>
+      <label class="form-label" for="display_name">Your Name</label>
       <input class="form-control" id="display_name" name="display_name" placeholder="e.g., Fake Admin1" required />
     </div>
     <div class="form-group">
@@ -52,7 +52,7 @@
 {% else %}
 <div class="tabs" style="justify-content:center;">
   <a href="/auth?tab=login" class="tab-pill {% if tab != 'register' %}active{% endif %}">Log In</a>
-  <a href="/auth?tab=register" class="tab-pill {% if tab == 'register' %}active{% endif %}">Join with Invite Code</a>
+  <a href="/auth?tab=register" class="tab-pill {% if tab == 'register' %}active{% endif %}">Sign Up</a>
 </div>
 
 {% if tab != 'register' %}
@@ -76,10 +76,10 @@
   <form method="post" action="/auth/register">
     <div class="form-group">
       <label class="form-label" for="reg_invite">Class Invite Code</label>
-      <input class="form-control" id="reg_invite" name="invite_code" placeholder="Enter code from class admin" required />
+      <input class="form-control" id="reg_invite" name="invite_code" placeholder="Enter invite code from class admin" required />
     </div>
     <div class="form-group">
-      <label class="form-label" for="reg_display">Display Name</label>
+      <label class="form-label" for="reg_display">Your Name</label>
       <input class="form-control" id="reg_display" name="display_name" placeholder="e.g., Fake Name1" required />
     </div>
     <div class="form-row form-row-2">
@@ -90,32 +90,6 @@
       <div class="form-group">
         <label class="form-label" for="reg_pass">Password</label>
         <input class="form-control" id="reg_pass" name="password" type="password" minlength="4" required />
-      </div>
-    </div>
-    <div class="form-row form-row-3">
-      <div class="form-group">
-        <label class="form-label" for="reg_2l">2nd Language</label>
-        <select class="form-control" id="reg_2l" name="second_lang">
-          {% for lang in second_languages %}
-          <option value="{{ lang }}">{{ lang }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="reg_3l">3rd Language</label>
-        <select class="form-control" id="reg_3l" name="third_lang">
-          {% for lang in third_languages %}
-          <option value="{{ lang }}">{{ lang }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="reg_batch">Lab Batch</label>
-        <select class="form-control" id="reg_batch" name="lab_batch">
-          {% for b in lab_batches %}
-          <option value="{{ b }}">{{ b }}</option>
-          {% endfor %}
-        </select>
       </div>
     </div>
     <button type="submit" class="btn btn-primary btn-block">Create Account</button>

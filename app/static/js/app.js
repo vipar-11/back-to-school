@@ -10,93 +10,56 @@ function showToast(message) {
   setTimeout(() => el.remove(), 2600);
 }
 
-// Toggle personal checklist item (homework or reminder)
+// Toggle personal "Done" state on a post
 document.addEventListener("change", async (event) => {
   const box = event.target;
-  if (!box.classList || !box.classList.contains("js-check-toggle")) return;
+  if (!box.classList || !box.classList.contains("js-done-toggle")) return;
 
-  const itemType = box.dataset.itemType;
-  const itemId = box.dataset.itemId;
-  const row = box.closest(".check-row");
-
-  const formData = new FormData();
-  formData.append("item_type", itemType);
-  formData.append("item_id", itemId);
+  const postId = box.dataset.postId;
+  const card = box.closest(".post-card");
 
   try {
-    const resp = await fetch("/checklist/toggle", {
-      method: "POST",
-      body: formData,
-    });
+    const resp = await fetch(`/posts/${postId}/toggle-done`, { method: "POST" });
     const data = await resp.json();
-    if (data.ok && row) {
-      row.classList.toggle("is-done", Boolean(data.is_done));
+    if (data.ok && card) {
+      card.classList.toggle("is-done", Boolean(data.is_done));
       box.checked = Boolean(data.is_done);
     }
   } catch (err) {
-    showToast("Could not update checklist.");
+    showToast("Could not update status.");
   }
 });
 
-// Copy WhatsApp Digest
+// Optional AI Auto-Categorize on /post page
 document.addEventListener("click", async (event) => {
-  const btn = event.target.closest(".js-copy-digest");
-  if (!btn) return;
-  const targetId = btn.dataset.target;
-  const source = document.getElementById(targetId);
-  if (!source) return;
-
-  try {
-    await navigator.clipboard.writeText(source.value || source.textContent || "");
-    showToast("Digest copied for WhatsApp!");
-  } catch (err) {
-    source.select();
-    document.execCommand("copy");
-    showToast("Digest copied!");
-  }
-});
-
-// Toggle collapsible panels
-document.addEventListener("click", (event) => {
-  const trigger = event.target.closest(".js-toggle-target");
-  if (!trigger) return;
-  const target = document.getElementById(trigger.dataset.target);
-  if (target) {
-    target.classList.toggle("hidden");
-  }
-});
-
-// Optional AI Smart Fill on /add page
-document.addEventListener("click", async (event) => {
-  const btn = event.target.closest("#js-ai-parse-btn");
+  const btn = event.target.closest("#js-ai-categorize-btn");
   if (!btn) return;
 
   const input = document.getElementById("js-ai-raw-text");
   const statusEl = document.getElementById("js-ai-status");
-  const entryType = btn.dataset.entryType || "homework";
   const rawText = (input ? input.value : "").trim();
 
   if (!rawText) {
-    if (statusEl) statusEl.textContent = "Paste a message above first.";
+    if (statusEl) statusEl.textContent = "Paste or type a note above first.";
     return;
   }
 
   btn.disabled = true;
   const originalLabel = btn.textContent;
-  btn.textContent = "Parsing...";
+  btn.textContent = "Categorizing...";
   if (statusEl) statusEl.textContent = "Contacting configured AI endpoint...";
 
   try {
-    const resp = await fetch("/api/ai/parse", {
+    const resp = await fetch("/api/ai/categorize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ raw_text: rawText, entry_type: entryType }),
+      body: JSON.stringify({ raw_text: rawText }),
     });
     const data = await resp.json();
     if (statusEl) statusEl.textContent = data.message || "";
 
     const fields = data.fields || {};
-    const form = document.getElementById(`form-${entryType}`);
+    const form = document.getElementById("unified-post-form");
     if (form && Object.keys(fields).length > 0) {
       Object.entries(fields).forEach(([key, val]) => {
         if (val === null || val === undefined || val === "") return;
@@ -105,7 +68,7 @@ document.addEventListener("click", async (event) => {
           field.value = String(val);
         }
       });
-      showToast("Form auto-filled! Review and save.");
+      showToast("Auto-categorized! Review and click Post.");
     }
   } catch (err) {
     if (statusEl) statusEl.textContent = "AI request failed. Please fill the form manually.";

@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Browse &amp; Search — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<!-- Search & Filters -->
+<div class="card">
+  <form method="get" action="/">
+    <div class="form-group">
+      <input
+        class="form-control"
+        name="q"
+        value="{{ q }}"
+        placeholder="Search homework, notes, reminders, subjects, tags..."
+      />
+    </div>
+    <div class="form-row form-row-3">
+      <div class="form-group mb-0">
+        <select class="form-control" name="category">
+          <option value="">All Categories</option>
+          {% for cat in categories %}
+          <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group mb-0">
+        <select class="form-control" name="subject">
+          <option value="">All Subjects</option>
+          {% for s in subjects %}
+          <option value="{{ s }}" {% if selected_subject == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group mb-0">
+        <select class="form-control" name="sort">
+          <option value="newest" {% if sort != 'date' %}selected{% endif %}>Sort: Newest First</option>
+          <option value="date" {% if sort == 'date' %}selected{% endif %}>Sort: Upcoming Date</option>
+        </select>
+      </div>
+    </div>
+    <div class="flex-wrap mt-12">
+      <button type="submit" class="btn btn-primary btn-sm">Search / Filter</button>
+      {% if q or selected_category or selected_subject or sort == 'date' %}
+      <a href="/" class="btn btn-sm">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<!-- Quick Category Pills -->
+<div class="tabs">
+  <a href="/" class="tab-pill {% if not selected_category %}active{% endif %}">All</a>
+  {% for cat in categories %}
+  <a
+    href="/?category={{ cat | urlencode }}{% if selected_subject %}&subject={{ selected_subject | urlencode }}{% endif %}{% if q %}&q={{ q | urlencode }}{% endif %}"
+    class="tab-pill {% if selected_category == cat %}active{% endif %}"
+  >
+    {{ cat }}
+  </a>
+  {% endfor %}
+</div>
+
+<!-- Unified Feed -->
+{% if posts %}
+<div class="item-list">
+  {% for p in posts %}
+  {% set is_done = p.id in done_ids %}
+  <div class="card post-card {% if is_done %}is-done{% endif %}" style="margin-bottom:0;">
+    <div style="display:flex; align-items:flex-start; gap:10px;">
+      {% if p.category in ['Homework', 'Reminder / Bring', 'Test / Exam'] %}
+      <input
+        type="checkbox"
+        class="check-box js-done-toggle"
+        data-post-id="{{ p.id }}"
+        title="Mark as done"
+        {% if is_done %}checked{% endif %}
+      />
+      {% endif %}
+      <div style="flex:1; min-width:0;">
+        <a href="/posts/{{ p.id }}" style="color:inherit; text-decoration:none; display:block;">
+          <div class="flex-between">
+            <strong class="check-title" style="font-size:0.98rem;">{{ p.title }}</strong>
+            <span class="badge {% if p.category == 'Homework' %}badge-success{% elif p.category == 'Reminder / Bring' %}badge-warning{% elif p.category == 'Test / Exam' %}badge-danger{% else %}badge-primary{% endif %}">
+              {{ p.category }}
+            </span>
+          </div>
+          {% if p.content %}
+          <div class="check-details" style="margin-top:5px;">{{ p.content[:180] }}{% if p.content|length > 180 %}...{% endif %}</div>
+          {% endif %}
+        </a>
+        <div class="check-meta" style="margin-top:8px;">
+          <span class="badge">{{ p.subject }}</span>
+          {% if p.relevant_date %}
+          <span class="badge badge-primary">{{ p.relevant_date.strftime("%a, %d %b") }}</span>
+          {% endif %}
+          {% if p.tags %}
+          <span class="badge">{{ p.tags }}</span>
+          {% endif %}
+          {% if p.attachments %}
+          <span class="badge">{{ p.attachments|length }} file(s)</span>
+          {% endif %}
+          <span class="text-muted" style="margin-left:auto;">by {{ p.created_by.display_name }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <div class="empty-state">
+    <p style="margin-top:0;">Nothing posted yet{% if q or selected_category or selected_subject %} matching your filters{% endif %}.</p>
+    <a href="/post" class="btn btn-primary btn-sm">+ Post or Upload Something</a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
