@@ -76,7 +76,7 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// --- Saved Note Per-Page Paginator (in /notebooks/{subject}) ---
+// --- Saved Note Per-Page Paginator ---
 document.addEventListener("click", (event) => {
   const prevBtn = event.target.closest(".js-pager-prev");
   const nextBtn = event.target.closest(".js-pager-next");
@@ -102,29 +102,32 @@ document.addEventListener("click", (event) => {
   if (curLabel) curLabel.textContent = String(currentIdx + 1);
 });
 
-// --- Helper: Transform an Image File (Rotate + Crop) via HTML5 Canvas ---
-function loadImageFromFile(file) {
+// --- Image Loading & Full-Res Transform Helpers ---
+function loadImageFromBlobOrUrl(source) {
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
     const img = new Image();
+    let objectUrl = null;
     img.onload = () => {
-      URL.revokeObjectURL(url);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
       resolve(img);
     };
     img.onerror = (err) => {
-      URL.revokeObjectURL(url);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
       reject(err);
     };
-    img.src = url;
+    if (typeof source === "string") {
+      img.src = source;
+    } else {
+      objectUrl = URL.createObjectURL(source);
+      img.src = objectUrl;
+    }
   });
 }
 
-async function transformImageFile(file, rotationDeg, cropPct) {
-  const img = await loadImageFromFile(file);
+async function exportRotatedCroppedFile(img, filename, rotationDeg, box) {
   const rad = ((rotationDeg % 360) * Math.PI) / 180;
   const swap = Math.abs(rotationDeg % 180) === 90;
 
-  // Step A: draw rotated image onto full canvas
   const rotW = swap ? img.naturalHeight : img.naturalWidth;
   const rotH = swap ? img.naturalWidth : img.naturalHeight;
   const rotCanvas = document.createElement("canvas");
@@ -135,26 +138,22 @@ async function transformImageFile(file, rotationDeg, cropPct) {
   rctx.rotate(rad);
   rctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
 
-  // Step B: apply percentage crop trim
-  const topPx = Math.round((rotH * (cropPct.top || 0)) / 100);
-  const botPx = Math.round((rotH * (cropPct.bottom || 0)) / 100);
-  const leftPx = Math.round((rotW * (cropPct.left || 0)) / 100);
-  const rightPx = Math.round((rotW * (cropPct.right || 0)) / 100);
-
-  const outW = Math.max(20, rotW - leftPx - rightPx);
-  const outH = Math.max(20, rotH - topPx - botPx);
+  const sx = Math.max(0, Math.round(rotW * box.x));
+  const sy = Math.max(0, Math.round(rotH * box.y));
+  const sw = Math.max(20, Math.min(rotW - sx, Math.round(rotW * box.w)));
+  const sh = Math.max(20, Math.min(rotH - sy, Math.round(rotH * box.h)));
 
   const outCanvas = document.createElement("canvas");
-  outCanvas.width = outW;
-  outCanvas.height = outH;
+  outCanvas.width = sw;
+  outCanvas.height = sh;
   const octx = outCanvas.getContext("2d");
-  octx.drawImage(rotCanvas, leftPx, topPx, outW, outH, 0, 0, outW, outH);
+  octx.drawImage(rotCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
 
   return new Promise((resolve, reject) => {
     outCanvas.toBlob(
       (blob) => {
         if (!blob) return reject(new Error("Canvas export failed"));
-        const outName = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+        const outName = (filename || "page").replace(/\.[^.]+$/, "") + ".jpg";
         resolve(new File([blob], outName, { type: "image/jpeg" }));
       },
       "image/jpeg",
@@ -169,7 +168,456 @@ function isImageFile(file) {
   return /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name || "");
 }
 
-// --- Multi-Page Camera + File Upload + Rotate/Crop + Smart Chapter Picker ---
+// --- Shared Direct Touch & Mouse Interactive Crop/Rotate Modal (No Sliders!) ---
+const CropModal = (function () {
+  const modal = document.getElementById("js-crop-modal");
+  const canvas = document.getElementById("js-crop-canvas");
+  const rotLeftBtn = document.getElementById("js-crop-rot-left");
+  const rotRightBtn = document.getElementById("js-crop-rot-right");
+  const resetBtn = document.getElementById("js-crop-reset");
+  const cancelBtn = document.getElementById("js-crop-cancel-btn");
+  const applyBtn = document.getElementById("js-crop-apply-btn");
+
+  if (!modal || !canvas) return null;
+
+  let state = {
+    img: null,
+    filename: "page.jpg",
+    rotation: 0,
+    box: { x: 0, y: 0, w: 1, h: 1 },
+    pad: 14,
+    imgW: 1,
+    imgH: 1,
+    onApply: null,
+    dragMode: null, // 'nw' | 'ne' | 'sw' | 'se' | 'move' | 'new'
+    startPt: null,
+    startBox: null,
+  };
+
+  const MIN_SIZE = 0.08;
+
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+
+  function getNormalizedPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
+    const px = (event.clientX - rect.left) * scaleX - state.pad;
+    const py = (event.clientY - rect.top) * scaleY - state.pad;
+    const x = clamp(px / Math.max(1, state.imgW), 0, 1);
+    const y = clamp(py / Math.max(1, state.imgH), 0, 1);
+    return { x, y };
+  }
+
+  function hitTestHandle(pt) {
+    const rect = canvas.getBoundingClientRect();
+    const tolX = 30 / Math.max(1, rect.width);
+    const tolY = 30 / Math.max(1, rect.height);
+    const { x, y, w, h } = state.box;
+
+    if (Math.abs(pt.x - x) <= tolX && Math.abs(pt.y - y) <= tolY) return "nw";
+    if (Math.abs(pt.x - (x + w)) <= tolX && Math.abs(pt.y - y) <= tolY) return "ne";
+    if (Math.abs(pt.x - x) <= tolX && Math.abs(pt.y - (y + h)) <= tolY) return "sw";
+    if (Math.abs(pt.x - (x + w)) <= tolX && Math.abs(pt.y - (y + h)) <= tolY) return "se";
+    if (pt.x >= x && pt.x <= x + w && pt.y >= y && pt.y <= y + h) return "move";
+    return "new";
+  }
+
+  function draw() {
+    if (!state.img) return;
+    const img = state.img;
+    const swap = Math.abs(state.rotation % 180) === 90;
+    const rotW = swap ? img.naturalHeight : img.naturalWidth;
+    const rotH = swap ? img.naturalWidth : img.naturalHeight;
+
+    const pad = state.pad;
+    const scale = Math.min(1, 680 / Math.max(rotW, rotH));
+    const iw = Math.max(1, Math.round(rotW * scale));
+    const ih = Math.max(1, Math.round(rotH * scale));
+    state.imgW = iw;
+    state.imgH = ih;
+
+    canvas.width = iw + pad * 2;
+    canvas.height = ih + pad * 2;
+
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    ctx.translate(pad + iw / 2, pad + ih / 2);
+    ctx.rotate(((state.rotation % 360) * Math.PI) / 180);
+    ctx.drawImage(
+      img,
+      (-img.naturalWidth * scale) / 2,
+      (-img.naturalHeight * scale) / 2,
+      img.naturalWidth * scale,
+      img.naturalHeight * scale
+    );
+    ctx.restore();
+
+    const bx = pad + Math.round(state.box.x * iw);
+    const by = pad + Math.round(state.box.y * ih);
+    const bw = Math.round(state.box.w * iw);
+    const bh = Math.round(state.box.h * ih);
+
+    // Shaded mask outside crop region (within image bounds)
+    ctx.fillStyle = "rgba(15, 23, 42, 0.56)";
+    ctx.fillRect(pad, pad, iw, by - pad);
+    ctx.fillRect(pad, by + bh, iw, pad + ih - (by + bh));
+    ctx.fillRect(pad, by, bx - pad, bh);
+    ctx.fillRect(bx + bw, by, pad + iw - (bx + bw), bh);
+
+    // Subtle rule-of-thirds guides
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(bx + bw / 3, by);
+    ctx.lineTo(bx + bw / 3, by + bh);
+    ctx.moveTo(bx + (2 * bw) / 3, by);
+    ctx.lineTo(bx + (2 * bw) / 3, by + bh);
+    ctx.moveTo(bx, by + bh / 3);
+    ctx.lineTo(bx + bw, by + bh / 3);
+    ctx.moveTo(bx, by + (2 * bh) / 3);
+    ctx.lineTo(bx + bw, by + (2 * bh) / 3);
+    ctx.stroke();
+
+    // Crop box border
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(bx, by, bw, bh);
+
+    // 4 Corner handles (unclipped thanks to canvas padding, easy to grab)
+    const corners = [
+      [bx, by],
+      [bx + bw, by],
+      [bx, by + bh],
+      [bx + bw, by + bh],
+    ];
+    corners.forEach(([cx, cy]) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#0284c7";
+      ctx.stroke();
+    });
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!state.img) return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    const pt = getNormalizedPoint(e);
+    state.dragMode = hitTestHandle(pt);
+    state.startPt = pt;
+    state.startBox = { ...state.box };
+    if (state.dragMode === "new") {
+      state.box = { x: pt.x, y: pt.y, w: MIN_SIZE, h: MIN_SIZE };
+      draw();
+    }
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!state.dragMode || !state.startPt || !state.startBox) return;
+    e.preventDefault();
+    const pt = getNormalizedPoint(e);
+    const sb = state.startBox;
+    const dx = pt.x - state.startPt.x;
+    const dy = pt.y - state.startPt.y;
+
+    if (state.dragMode === "move") {
+      state.box.x = clamp(sb.x + dx, 0, 1 - sb.w);
+      state.box.y = clamp(sb.y + dy, 0, 1 - sb.h);
+    } else if (state.dragMode === "nw") {
+      const nx = clamp(sb.x + dx, 0, sb.x + sb.w - MIN_SIZE);
+      const ny = clamp(sb.y + dy, 0, sb.y + sb.h - MIN_SIZE);
+      state.box = { x: nx, y: ny, w: sb.x + sb.w - nx, h: sb.y + sb.h - ny };
+    } else if (state.dragMode === "ne") {
+      const ny = clamp(sb.y + dy, 0, sb.y + sb.h - MIN_SIZE);
+      const nw = clamp(sb.w + dx, MIN_SIZE, 1 - sb.x);
+      state.box = { x: sb.x, y: ny, w: nw, h: sb.y + sb.h - ny };
+    } else if (state.dragMode === "sw") {
+      const nx = clamp(sb.x + dx, 0, sb.x + sb.w - MIN_SIZE);
+      const nh = clamp(sb.h + dy, MIN_SIZE, 1 - sb.y);
+      state.box = { x: nx, y: sb.y, w: sb.x + sb.w - nx, h: nh };
+    } else if (state.dragMode === "se") {
+      const nw = clamp(sb.w + dx, MIN_SIZE, 1 - sb.x);
+      const nh = clamp(sb.h + dy, MIN_SIZE, 1 - sb.y);
+      state.box = { x: sb.x, y: sb.y, w: nw, h: nh };
+    } else if (state.dragMode === "new") {
+      const x1 = Math.min(state.startPt.x, pt.x);
+      const y1 = Math.min(state.startPt.y, pt.y);
+      const x2 = Math.max(state.startPt.x, pt.x);
+      const y2 = Math.max(state.startPt.y, pt.y);
+      state.box = {
+        x: x1,
+        y: y1,
+        w: Math.max(MIN_SIZE, x2 - x1),
+        h: Math.max(MIN_SIZE, y2 - y1),
+      };
+    }
+    draw();
+  });
+
+  function endDrag() {
+    state.dragMode = null;
+    state.startPt = null;
+    state.startBox = null;
+  }
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  if (rotLeftBtn) {
+    rotLeftBtn.addEventListener("click", () => {
+      state.rotation = (state.rotation - 90 + 360) % 360;
+      state.box = { x: 0, y: 0, w: 1, h: 1 };
+      draw();
+    });
+  }
+  if (rotRightBtn) {
+    rotRightBtn.addEventListener("click", () => {
+      state.rotation = (state.rotation + 90) % 360;
+      state.box = { x: 0, y: 0, w: 1, h: 1 };
+      draw();
+    });
+  }
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      state.rotation = 0;
+      state.box = { x: 0, y: 0, w: 1, h: 1 };
+      draw();
+    });
+  }
+
+  function close() {
+    modal.classList.add("hidden");
+    state.img = null;
+    state.onApply = null;
+  }
+
+  if (cancelBtn) cancelBtn.addEventListener("click", close);
+
+  if (applyBtn) {
+    applyBtn.addEventListener("click", async () => {
+      if (!state.img || !state.onApply) return;
+      const origLabel = applyBtn.textContent;
+      applyBtn.disabled = true;
+      applyBtn.textContent = "Applying...";
+      try {
+        const croppedFile = await exportRotatedCroppedFile(
+          state.img,
+          state.filename,
+          state.rotation,
+          state.box
+        );
+        await state.onApply(croppedFile);
+        close();
+      } catch (err) {
+        showToast("Could not apply crop.");
+      } finally {
+        applyBtn.disabled = false;
+        applyBtn.textContent = origLabel;
+      }
+    });
+  }
+
+  return {
+    async open(source, filename, onApply) {
+      try {
+        const img = await loadImageFromBlobOrUrl(source);
+        state.img = img;
+        state.filename = filename || "page.jpg";
+        state.rotation = 0;
+        state.box = { x: 0, y: 0, w: 1, h: 1 };
+        state.onApply = onApply;
+        modal.classList.remove("hidden");
+        draw();
+      } catch (err) {
+        showToast("Could not open image for cropping.");
+      }
+    },
+  };
+})();
+
+// --- Edit Mode: Crop / Rotate an Already-Saved Page Inside a Topic ---
+document.addEventListener("click", (event) => {
+  const btn = event.target.closest(".js-edit-saved-crop");
+  if (!btn || !CropModal) return;
+
+  const imageUrl = btn.dataset.imageUrl;
+  const saveUrl = btn.dataset.saveUrl;
+  const filename = btn.dataset.filename || "page.jpg";
+  if (!imageUrl || !saveUrl) return;
+
+  const freshUrl = imageUrl + (imageUrl.includes("?") ? "&" : "?") + "t=" + Date.now();
+  CropModal.open(freshUrl, filename, async (croppedFile) => {
+    const fd = new FormData();
+    fd.append("file", croppedFile);
+    const resp = await fetch(saveUrl, { method: "POST", body: fd });
+    const data = await resp.json();
+    if (data.ok) {
+      showToast("Page updated!");
+      const url = new URL(window.location.href);
+      url.searchParams.set("_v", String(Date.now()));
+      window.location.replace(url.toString());
+    } else {
+      showToast(data.error || "Failed to save cropped page.");
+    }
+  });
+});
+
+// --- Global Read-Only Timetable Modal (Launchable from anywhere) ---
+(function initTimetableModal() {
+  const openBtn = document.getElementById("js-open-timetable-btn");
+  const closeBtn = document.getElementById("js-close-timetable-btn");
+  const modal = document.getElementById("js-timetable-modal");
+  const body = document.getElementById("js-timetable-body");
+  if (!openBtn || !modal || !body) return;
+
+  async function openTimetable() {
+    modal.classList.remove("hidden");
+    body.innerHTML = '<div class="empty-state">Loading timetable...</div>';
+    try {
+      const resp = await fetch("/api/timetable");
+      const data = await resp.json();
+      const days = data.days || [];
+      const periods = data.periods || [];
+      const grid = data.grid || {};
+      const today = data.today || "";
+
+      let hasAny = false;
+      days.forEach((d) => {
+        periods.forEach((p) => {
+          if (grid[d] && grid[d][String(p)]) hasAny = true;
+        });
+      });
+
+      if (!hasAny) {
+        body.innerHTML =
+          '<div class="empty-state">No timetable has been designed yet.' +
+          (data.is_admin ? ' Tap <strong>Edit Timetable</strong> above to set up the 5×9 grid.' : "") +
+          "</div>";
+        return;
+      }
+
+      let html = '<table class="tt-table"><thead><tr><th>P</th>';
+      days.forEach((d) => {
+        const cls = d === today ? ' class="tt-today"' : "";
+        html += `<th${cls}>${d.slice(0, 3)}${d === today ? " ★" : ""}</th>`;
+      });
+      html += "</tr></thead><tbody>";
+
+      periods.forEach((p) => {
+        html += `<tr><td class="tt-period-col"><strong>P${p}</strong></td>`;
+        days.forEach((d) => {
+          const val = (grid[d] && grid[d][String(p)]) || "—";
+          const cls = d === today ? ' class="tt-today"' : "";
+          html += `<td${cls}>${val}</td>`;
+        });
+        html += "</tr>";
+      });
+      html += "</tbody></table>";
+      body.innerHTML = html;
+    } catch (err) {
+      body.innerHTML = '<div class="alert alert-error">Could not load timetable.</div>';
+    }
+  }
+
+  openBtn.addEventListener("click", openTimetable);
+  if (closeBtn) closeBtn.addEventListener("click", () => modal.classList.add("hidden"));
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.classList.add("hidden");
+  });
+})();
+
+// --- Global Read-Only Class Assistant Chatbot Modal ---
+(function initClassAssistant() {
+  const openBtn = document.getElementById("js-open-chat-btn");
+  const closeBtn = document.getElementById("js-close-chat-btn");
+  const modal = document.getElementById("js-chat-modal");
+  const form = document.getElementById("js-chat-form");
+  const input = document.getElementById("js-chat-input");
+  const sendBtn = document.getElementById("js-chat-send-btn");
+  const messagesEl = document.getElementById("js-chat-messages");
+  if (!openBtn || !modal || !form || !input || !messagesEl) return;
+
+  function appendMessage(role, text, links) {
+    const bubble = document.createElement("div");
+    bubble.className = role === "user" ? "chat-msg chat-msg-user" : "chat-msg chat-msg-bot";
+    bubble.textContent = text;
+
+    if (links && links.length > 0) {
+      const linkWrap = document.createElement("div");
+      linkWrap.className = "chat-links";
+      links.forEach((lnk) => {
+        const a = document.createElement("a");
+        a.href = lnk.url;
+        a.className = "btn btn-sm btn-primary";
+        a.textContent = lnk.label + " →";
+        linkWrap.appendChild(a);
+      });
+      bubble.appendChild(linkWrap);
+    }
+
+    messagesEl.appendChild(bubble);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  async function askQuestion(question) {
+    const q = (question || "").trim();
+    if (!q) return;
+    appendMessage("user", q);
+    input.value = "";
+    if (sendBtn) sendBtn.disabled = true;
+
+    const thinking = document.createElement("div");
+    thinking.className = "chat-msg chat-msg-bot text-muted";
+    thinking.textContent = "Checking your notebooks & timetable...";
+    messagesEl.appendChild(thinking);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+
+    try {
+      const resp = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: q }),
+      });
+      const data = await resp.json();
+      thinking.remove();
+      appendMessage("bot", data.answer || "No answer available.", data.links || []);
+    } catch (err) {
+      thinking.remove();
+      appendMessage("bot", "Could not reach the assistant right now. Please try again.");
+    } finally {
+      if (sendBtn) sendBtn.disabled = false;
+      input.focus();
+    }
+  }
+
+  openBtn.addEventListener("click", () => {
+    modal.classList.remove("hidden");
+    setTimeout(() => input.focus(), 100);
+  });
+  if (closeBtn) closeBtn.addEventListener("click", () => modal.classList.add("hidden"));
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.classList.add("hidden");
+  });
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    askQuestion(input.value);
+  });
+
+  document.querySelectorAll(".js-chat-chip").forEach((chip) => {
+    chip.addEventListener("click", () => askQuestion(chip.dataset.q || chip.textContent));
+  });
+})();
+
+// --- Multi-Page Camera + File Upload + Rotate/Crop + Smart Topic Picker ---
 (function initNotebookCapture() {
   const captureCard = document.getElementById("step-capture-card");
   if (!captureCard) return;
@@ -196,158 +644,6 @@ function isImageFile(file) {
   const prevPreviewBtn = document.getElementById("js-prev-preview-btn");
   const nextPreviewBtn = document.getElementById("js-next-preview-btn");
 
-  // Crop & Rotate modal elements
-  const cropModal = document.getElementById("js-crop-modal");
-  const cropCanvas = document.getElementById("js-crop-canvas");
-  const cropRotLeft = document.getElementById("js-crop-rot-left");
-  const cropRotRight = document.getElementById("js-crop-rot-right");
-  const cropReset = document.getElementById("js-crop-reset");
-  const cropCancel = document.getElementById("js-crop-cancel-btn");
-  const cropApply = document.getElementById("js-crop-apply-btn");
-  const rngTop = document.getElementById("rng-crop-top");
-  const rngBottom = document.getElementById("rng-crop-bottom");
-  const rngLeft = document.getElementById("rng-crop-left");
-  const rngRight = document.getElementById("rng-crop-right");
-  const valTop = document.getElementById("val-crop-top");
-  const valBottom = document.getElementById("val-crop-bottom");
-  const valLeft = document.getElementById("val-crop-left");
-  const valRight = document.getElementById("val-crop-right");
-
-  let cropState = { idx: -1, img: null, rotation: 0, top: 0, bottom: 0, left: 0, right: 0 };
-
-  function drawCropPreview() {
-    if (!cropCanvas || !cropState.img) return;
-    const img = cropState.img;
-    const swap = Math.abs(cropState.rotation % 180) === 90;
-    const rotW = swap ? img.naturalHeight : img.naturalWidth;
-    const rotH = swap ? img.naturalWidth : img.naturalHeight;
-
-    // Fit preview nicely within 640px max dimension
-    const scale = Math.min(1, 640 / Math.max(rotW, rotH));
-    const cw = Math.max(1, Math.round(rotW * scale));
-    const ch = Math.max(1, Math.round(rotH * scale));
-    cropCanvas.width = cw;
-    cropCanvas.height = ch;
-
-    const ctx = cropCanvas.getContext("2d");
-    ctx.save();
-    ctx.translate(cw / 2, ch / 2);
-    ctx.rotate(((cropState.rotation % 360) * Math.PI) / 180);
-    ctx.drawImage(
-      img,
-      (-img.naturalWidth * scale) / 2,
-      (-img.naturalHeight * scale) / 2,
-      img.naturalWidth * scale,
-      img.naturalHeight * scale
-    );
-    ctx.restore();
-
-    // Draw dark mask outside crop region + bright crop border
-    const t = Math.round((ch * cropState.top) / 100);
-    const b = Math.round((ch * cropState.bottom) / 100);
-    const l = Math.round((cw * cropState.left) / 100);
-    const r = Math.round((cw * cropState.right) / 100);
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.58)";
-    ctx.fillRect(0, 0, cw, t);
-    ctx.fillRect(0, ch - b, cw, b);
-    ctx.fillRect(0, t, l, ch - t - b);
-    ctx.fillRect(cw - r, t, r, ch - t - b);
-
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(l + 1, t + 1, Math.max(10, cw - l - r - 2), Math.max(10, ch - t - b - 2));
-  }
-
-  function syncCropSliders() {
-    if (rngTop) rngTop.value = String(cropState.top);
-    if (rngBottom) rngBottom.value = String(cropState.bottom);
-    if (rngLeft) rngLeft.value = String(cropState.left);
-    if (rngRight) rngRight.value = String(cropState.right);
-    if (valTop) valTop.textContent = String(cropState.top);
-    if (valBottom) valBottom.textContent = String(cropState.bottom);
-    if (valLeft) valLeft.textContent = String(cropState.left);
-    if (valRight) valRight.textContent = String(cropState.right);
-  }
-
-  async function openCropModal(idx) {
-    const file = queuedFiles[idx];
-    if (!file || !isImageFile(file) || !cropModal) return;
-    try {
-      const img = await loadImageFromFile(file);
-      cropState = { idx, img, rotation: 0, top: 0, bottom: 0, left: 0, right: 0 };
-      syncCropSliders();
-      cropModal.classList.remove("hidden");
-      drawCropPreview();
-    } catch (err) {
-      showToast("Could not open image for cropping.");
-    }
-  }
-
-  function closeCropModal() {
-    if (cropModal) cropModal.classList.add("hidden");
-    cropState.img = null;
-  }
-
-  [
-    [rngTop, "top", valTop],
-    [rngBottom, "bottom", valBottom],
-    [rngLeft, "left", valLeft],
-    [rngRight, "right", valRight],
-  ].forEach(([el, key, label]) => {
-    if (!el) return;
-    el.addEventListener("input", () => {
-      cropState[key] = parseInt(el.value, 10) || 0;
-      if (label) label.textContent = String(cropState[key]);
-      drawCropPreview();
-    });
-  });
-
-  if (cropRotLeft) {
-    cropRotLeft.addEventListener("click", () => {
-      cropState.rotation = (cropState.rotation - 90 + 360) % 360;
-      drawCropPreview();
-    });
-  }
-  if (cropRotRight) {
-    cropRotRight.addEventListener("click", () => {
-      cropState.rotation = (cropState.rotation + 90) % 360;
-      drawCropPreview();
-    });
-  }
-  if (cropReset) {
-    cropReset.addEventListener("click", () => {
-      cropState.top = 0;
-      cropState.bottom = 0;
-      cropState.left = 0;
-      cropState.right = 0;
-      syncCropSliders();
-      drawCropPreview();
-    });
-  }
-  if (cropCancel) cropCancel.addEventListener("click", closeCropModal);
-  if (cropApply) {
-    cropApply.addEventListener("click", async () => {
-      const idx = cropState.idx;
-      if (idx < 0 || !queuedFiles[idx]) return;
-      cropApply.disabled = true;
-      cropApply.textContent = "Applying...";
-      try {
-        const updated = await transformImageFile(queuedFiles[idx], cropState.rotation, cropState);
-        queuedFiles[idx] = updated;
-        closeCropModal();
-        renderQueue();
-        showToast(`Updated Page ${idx + 1}!`);
-      } catch (err) {
-        showToast("Could not apply crop.");
-      } finally {
-        cropApply.disabled = false;
-        cropApply.textContent = "Apply Orientation & Crop";
-      }
-    });
-  }
-
-  // Smart Chapter Picker toggle (select existing vs add new)
   const chapterSelect = document.getElementById("nb-chapter-select");
   const chapterNewWrap = document.getElementById("nb-chapter-new-wrap");
   const chapterNewInput = document.getElementById("nb-chapter-new");
@@ -371,11 +667,16 @@ function isImageFile(file) {
 
   function applyDetectedChapter(detectedChapter) {
     if (!chapterSelect || !chapterNewWrap || !chapterNewInput) return;
+    const preselected = (chapterSelect.dataset.preselected || "").trim();
+    if (preselected) {
+      if (chapterPromptEl) chapterPromptEl.classList.add("hidden");
+      return;
+    }
     const clean = (detectedChapter || "").trim();
     if (!clean) {
       if (chapterPromptEl) {
         chapterPromptEl.textContent =
-          "Could not detect the chapter automatically. Please select a previous chapter above or choose '+ Add a new chapter...' to enter one.";
+          "Could not detect the topic automatically. Please select an existing topic above or choose '+ Add a new topic...' to enter one.";
         chapterPromptEl.classList.remove("hidden");
       }
       return;
@@ -413,7 +714,8 @@ function isImageFile(file) {
         thumb.className = "page-thumb";
         thumb.width = 64;
         thumb.height = 64;
-        thumb.style.cssText = "width:64px;height:64px;max-width:64px;max-height:64px;object-fit:cover;border-radius:8px;flex-shrink:0;";
+        thumb.style.cssText =
+          "width:64px;height:64px;max-width:64px;max-height:64px;object-fit:cover;border-radius:8px;flex-shrink:0;";
         const thumbUrl = URL.createObjectURL(file);
         thumb.src = thumbUrl;
         thumb.onload = () => URL.revokeObjectURL(thumbUrl);
@@ -434,7 +736,8 @@ function isImageFile(file) {
         rotL.title = "Rotate 90° Left";
         rotL.innerHTML = "&#8634;";
         rotL.addEventListener("click", async () => {
-          queuedFiles[idx] = await transformImageFile(queuedFiles[idx], 270, { top: 0, bottom: 0, left: 0, right: 0 });
+          const img = await loadImageFromBlobOrUrl(queuedFiles[idx]);
+          queuedFiles[idx] = await exportRotatedCroppedFile(img, queuedFiles[idx].name, 270, { x: 0, y: 0, w: 1, h: 1 });
           renderQueue();
         });
 
@@ -444,7 +747,8 @@ function isImageFile(file) {
         rotR.title = "Rotate 90° Right";
         rotR.innerHTML = "&#8635;";
         rotR.addEventListener("click", async () => {
-          queuedFiles[idx] = await transformImageFile(queuedFiles[idx], 90, { top: 0, bottom: 0, left: 0, right: 0 });
+          const img = await loadImageFromBlobOrUrl(queuedFiles[idx]);
+          queuedFiles[idx] = await exportRotatedCroppedFile(img, queuedFiles[idx].name, 90, { x: 0, y: 0, w: 1, h: 1 });
           renderQueue();
         });
 
@@ -452,7 +756,14 @@ function isImageFile(file) {
         cropBtn.type = "button";
         cropBtn.className = "btn btn-sm";
         cropBtn.innerHTML = "&#9986; Crop";
-        cropBtn.addEventListener("click", () => openCropModal(idx));
+        cropBtn.addEventListener("click", () => {
+          if (!CropModal) return;
+          CropModal.open(queuedFiles[idx], queuedFiles[idx].name, async (croppedFile) => {
+            queuedFiles[idx] = croppedFile;
+            renderQueue();
+            showToast(`Cropped Page ${idx + 1}!`);
+          });
+        });
 
         actions.appendChild(rotL);
         actions.appendChild(rotR);
@@ -585,7 +896,7 @@ function isImageFile(file) {
       processBtn.textContent = "Uploading & Checking...";
       if (statusEl) {
         statusEl.className = "alert alert-info";
-        statusEl.textContent = `Uploading ${queuedFiles.length} page(s) and running duplicate & chapter checks...`;
+        statusEl.textContent = `Uploading ${queuedFiles.length} page(s) and running duplicate & topic checks...`;
       }
 
       try {
@@ -609,7 +920,7 @@ function isImageFile(file) {
             statusEl.className = "alert alert-warning";
             statusEl.textContent =
               (data.message || "OCR unavailable.") +
-              " Your original scan/file is saved — select or enter the chapter below to save.";
+              " Your original scan/file is saved — select or enter the topic below to save.";
           }
           applyDetectedChapter("");
           if (reviewCard) reviewCard.classList.remove("hidden");
@@ -626,9 +937,6 @@ function isImageFile(file) {
           document.getElementById("nb-subject").value = meta.subject;
         }
         applyDetectedChapter(meta.chapter || "");
-        if (meta.artifact_type && document.getElementById("nb-artifact")) {
-          document.getElementById("nb-artifact").value = meta.artifact_type;
-        }
         if (meta.note_date && document.getElementById("nb-date")) {
           document.getElementById("nb-date").value = meta.note_date;
         }
@@ -638,7 +946,7 @@ function isImageFile(file) {
           reviewCard.scrollIntoView({ behavior: "smooth" });
         }
         if (data.checks) renderCheckBanner(data.checks);
-        showToast("Ready! Confirm details and tap Save.");
+        showToast("Ready! Confirm topic and tap Save.");
       } catch (err) {
         if (statusEl) {
           statusEl.className = "alert alert-error";

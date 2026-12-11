@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=3" />
+  <link rel="stylesheet" href="/static/css/style.css?v=7" />
 </head>
 <body>
   {% if user %}
@@ -18,8 +18,11 @@
         </span>
       </a>
       <div class="topbar-actions">
+        <button type="button" id="js-open-timetable-btn" class="btn btn-sm" title="View School Timetable">
+          &#128197; Timetable
+        </button>
         {% if user.role == 'admin' %}
-        <a href="/settings" class="btn btn-sm {% if active_tab == 'settings' %}btn-primary{% endif %}">Invite Code</a>
+        <a href="/settings" class="btn btn-sm {% if active_tab == 'settings' %}btn-primary{% endif %}">Admin</a>
         {% endif %}
         <form method="post" action="/auth/logout" style="margin:0;">
           <button type="submit" class="btn btn-sm">Log out</button>
@@ -34,21 +37,79 @@
   </main>
 
   {% if user %}
+  <!-- Floating Read-Only Class Assistant Button (accessible from anywhere) -->
+  <button type="button" id="js-open-chat-btn" class="chat-fab" aria-label="Ask Class Assistant">
+    &#128172; Ask
+  </button>
+
+  <!-- Global Read-Only Timetable Modal (5 Days x 9 Periods) -->
+  <div id="js-timetable-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="School Timetable">
+    <div class="modal-card" style="max-width:740px;">
+      <div class="flex-between" style="margin-bottom:10px;">
+        <strong style="font-size:1.05rem;">&#128197; School Timetable (Mon–Fri · 9 Periods)</strong>
+        <div class="flex-wrap">
+          {% if user.role == 'admin' %}
+          <a href="/timetable/edit" class="btn btn-primary btn-sm">Edit Timetable</a>
+          {% endif %}
+          <button type="button" id="js-close-timetable-btn" class="btn btn-sm">Close</button>
+        </div>
+      </div>
+      <div id="js-timetable-body" style="overflow-x:auto;">
+        <div class="empty-state">Loading timetable...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Read-Only Class Assistant Chatbot Modal -->
+  <div id="js-chat-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Class Assistant">
+    <div class="modal-card chat-modal-card">
+      <div class="flex-between" style="margin-bottom:8px;">
+        <div>
+          <strong style="font-size:1rem;">&#128172; Class Assistant</strong>
+          <div class="text-muted" style="font-size:0.75rem;">Read-only · Searches your timetable &amp; notebooks</div>
+        </div>
+        <button type="button" id="js-close-chat-btn" class="btn btn-sm">Close</button>
+      </div>
+
+      <div class="flex-wrap" style="margin-bottom:8px;">
+        <button type="button" class="badge js-chat-chip" data-q="What did we do in school today?">What did we do today?</button>
+        <button type="button" class="badge js-chat-chip" data-q="Show today's timetable">Today's timetable</button>
+        <button type="button" class="badge js-chat-chip" data-q="English notes">English notes</button>
+      </div>
+
+      <div id="js-chat-messages" class="chat-messages">
+        <div class="chat-msg chat-msg-bot">
+          Hi! Ask me about your timetable, what happened in school today, or to find notes &amp; worksheets in any notebook.
+        </div>
+      </div>
+
+      <form id="js-chat-form" style="display:flex; gap:8px; margin-top:10px;">
+        <input
+          type="text"
+          id="js-chat-input"
+          class="form-control"
+          placeholder="Ask a question..."
+          autocomplete="off"
+          required
+          style="flex:1;"
+        />
+        <button type="submit" id="js-chat-send-btn" class="btn btn-primary">Send</button>
+      </form>
+    </div>
+  </div>
+
   <nav class="bottom-nav" aria-label="Primary Navigation">
-    <div class="bottom-nav-inner" style="grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 8px 12px;">
-      <a href="/" class="btn {% if active_tab == 'notebooks' %}btn-primary{% endif %}" style="width:100%; font-size:0.84rem;">
+    <div class="bottom-nav-inner" style="grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 14px;">
+      <a href="/" class="btn {% if active_tab == 'notebooks' %}btn-primary{% endif %}" style="width:100%; font-size:0.88rem;">
         &#128211; Notebooks
       </a>
-      <a href="/browse" class="btn {% if active_tab == 'browse' %}btn-primary{% endif %}" style="width:100%; font-size:0.84rem;">
-        &#128269; Browse
-      </a>
-      <a href="/post" class="btn {% if active_tab == 'post' %}btn-primary{% endif %}" style="width:100%; font-size:0.84rem;">
-        + Post
+      <a href="/recent" class="btn {% if active_tab == 'recent' %}btn-primary{% endif %}" style="width:100%; font-size:0.88rem;">
+        &#128337; Recent Activity
       </a>
     </div>
   </nav>
   {% endif %}
 
-  <script src="/static/js/app.js?v=3"></script>
+  <script src="/static/js/app.js?v=7"></script>
 </body>
 </html>

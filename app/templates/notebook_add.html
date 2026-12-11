@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Add Note — {{ subject }} Notebook{% endblock %}
+{% block title %}{% if preselected_topic %}Add Pages — {{ preselected_topic }}{% else %}Add Topic — {{ subject }} Notebook{% endif %}{% endblock %}
 
 {% block content %}
 <div class="flex-between" style="margin-bottom:12px;">
@@ -33,7 +33,7 @@
 </div>
 {% endif %}
 
-<!-- STEP 1: Unified Camera + File Upload with Rotate & Crop -->
+<!-- STEP 1: Unified Camera + File Upload with Direct Touch/Mouse Rotate & Crop -->
 <div class="card" id="step-capture-card" data-auto-mode="{{ mode }}">
   <div class="flex-between" style="margin-bottom:8px;">
     <h2 class="card-title">Step 1: Add Pages</h2>
@@ -46,7 +46,6 @@
     Snap notebook pages with your camera or choose existing files (images, PDF, Word, text). Rotate or crop any photo before uploading.
   </p>
 
-  <!-- Hidden inputs for camera & documents -->
   <input type="file" id="js-camera-input" accept="image/*" capture="environment" class="hidden" />
   <input
     type="file"
@@ -65,7 +64,6 @@
     </button>
   </div>
 
-  <!-- Queued Pages with Thumbnails, Rotate 90° Left/Right, Crop, Remove -->
   <div id="js-page-queue-wrap" class="hidden" style="margin-bottom:12px;">
     <div class="section-title" style="margin-top:4px;">Pages to Upload (<span id="js-page-count">0</span>)</div>
     <div id="js-page-queue" class="item-list"></div>
@@ -83,51 +81,32 @@
   </button>
 </div>
 
-<!-- Image Crop & Rotate Modal (Self-Contained HTML5 Canvas) -->
+<!-- Direct Touch / Mouse Crop & Rotate Modal (No Sliders) -->
 <div id="js-crop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Crop and Rotate Image">
   <div class="modal-card">
-    <div class="flex-between" style="margin-bottom:10px;">
-      <strong style="font-size:1rem;">Orient &amp; Crop Page</strong>
+    <div class="flex-between" style="margin-bottom:8px;">
+      <strong style="font-size:1rem;">Crop &amp; Rotate Page</strong>
       <button type="button" id="js-crop-cancel-btn" class="btn btn-sm">Cancel</button>
     </div>
-
+    <p class="text-muted" style="margin:0 0 8px; font-size:0.8rem;">
+      Drag the corner handles with your finger or mouse to crop, or drag inside the box to move it.
+    </p>
     <div class="flex-wrap" style="margin-bottom:10px;">
       <button type="button" id="js-crop-rot-left" class="btn btn-sm">&#8634; Rotate Left</button>
       <button type="button" id="js-crop-rot-right" class="btn btn-sm">&#8635; Rotate Right</button>
-      <button type="button" id="js-crop-reset" class="btn btn-sm">Reset Crop</button>
+      <button type="button" id="js-crop-reset" class="btn btn-sm">Reset</button>
     </div>
-
-    <div style="text-align:center; background:#0f172a; border-radius:var(--radius-sm); padding:8px; margin-bottom:10px; overflow:hidden;">
-      <canvas id="js-crop-canvas" style="max-width:100%; max-height:48vh; display:block; margin:0 auto; touch-action:none;"></canvas>
+    <div style="text-align:center; background:#0f172a; border-radius:var(--radius-sm); padding:8px; margin-bottom:12px; overflow:hidden;">
+      <canvas id="js-crop-canvas" style="max-width:100%; max-height:56vh; display:block; margin:0 auto; touch-action:none; cursor:crosshair;"></canvas>
     </div>
-
-    <div class="form-row form-row-2" style="gap:8px; margin-bottom:12px;">
-      <div>
-        <label class="form-label" style="font-size:0.78rem; margin-bottom:2px;">Top Trim: <span id="val-crop-top">0</span>%</label>
-        <input type="range" id="rng-crop-top" min="0" max="45" value="0" style="width:100%;" />
-      </div>
-      <div>
-        <label class="form-label" style="font-size:0.78rem; margin-bottom:2px;">Bottom Trim: <span id="val-crop-bottom">0</span>%</label>
-        <input type="range" id="rng-crop-bottom" min="0" max="45" value="0" style="width:100%;" />
-      </div>
-      <div>
-        <label class="form-label" style="font-size:0.78rem; margin-bottom:2px;">Left Trim: <span id="val-crop-left">0</span>%</label>
-        <input type="range" id="rng-crop-left" min="0" max="45" value="0" style="width:100%;" />
-      </div>
-      <div>
-        <label class="form-label" style="font-size:0.78rem; margin-bottom:2px;">Right Trim: <span id="val-crop-right">0</span>%</label>
-        <input type="range" id="rng-crop-right" min="0" max="45" value="0" style="width:100%;" />
-      </div>
-    </div>
-
-    <button type="button" id="js-crop-apply-btn" class="btn btn-primary btn-block">Apply Orientation &amp; Crop</button>
+    <button type="button" id="js-crop-apply-btn" class="btn btn-primary btn-block">Apply Crop</button>
   </div>
 </div>
 
-<!-- STEP 2: Native Paginated Preview + Chapter & Artifact Metadata -->
+<!-- STEP 2: Native Paginated Preview + Topic Metadata -->
 <div class="card {% if not show_review_form %}hidden{% endif %}" id="step-review-card">
   <div class="card-header">
-    <h2 class="card-title">Step 2: Confirm Details &amp; Save</h2>
+    <h2 class="card-title">Step 2: Confirm Topic &amp; Save</h2>
     {% if ai_available %}
     <span class="badge badge-primary">AI Metadata</span>
     {% endif %}
@@ -135,7 +114,6 @@
 
   <div id="js-nb-check-result" class="alert hidden"></div>
 
-  <!-- Paginated Native Preview (Scanned Images / PDFs / Docs) -->
   <div id="js-step2-pages-preview" class="hidden" style="margin-bottom:16px;">
     <div class="pager-bar">
       <button type="button" id="js-prev-preview-btn" class="btn btn-sm">&larr; Prev</button>
@@ -166,20 +144,20 @@
       </div>
     </div>
 
-    <!-- Smart Chapter Picker: Select Previous Chapter OR Add New Chapter -->
+    <!-- Smart Topic Picker -->
     <div class="form-group">
-      <label class="form-label" for="nb-chapter-select">Chapter</label>
-      <select class="form-control" id="nb-chapter-select" name="chapter_select">
+      <label class="form-label" for="nb-chapter-select">Topic</label>
+      <select class="form-control" id="nb-chapter-select" name="chapter_select" data-preselected="{{ preselected_topic or '' }}">
         {% if existing_chapters %}
-        <option value="">-- Select an existing chapter --</option>
+        <option value="">-- Select an existing topic --</option>
         {% for ch in existing_chapters %}
         <option value="{{ ch }}" {% if form_data.chapter == ch %}selected{% endif %}>{{ ch }}</option>
         {% endfor %}
         <option value="__new__" {% if form_data.chapter and form_data.chapter not in existing_chapters %}selected{% endif %}>
-          + Add a new chapter...
+          + Add a new topic...
         </option>
         {% else %}
-        <option value="__new__" selected>+ Add a new chapter...</option>
+        <option value="__new__" selected>+ Add a new topic...</option>
         {% endif %}
       </select>
       <div
@@ -192,26 +170,17 @@
           id="nb-chapter-new"
           name="chapter_new"
           value="{% if form_data.chapter not in existing_chapters %}{{ form_data.chapter }}{% endif %}"
-          placeholder="Enter new chapter name (e.g., Chapter 5 - Linear Equations)"
+          placeholder="e.g., Linear Equations, Force & Pressure Worksheet..."
         />
       </div>
       <div id="js-chapter-prompt" class="alert alert-warning hidden" style="margin-top:8px; margin-bottom:0; font-size:0.84rem;"></div>
-    </div>
-
-    <div class="form-group">
-      <label class="form-label" for="nb-artifact">Artifact Type</label>
-      <select class="form-control" id="nb-artifact" name="artifact_type">
-        {% for art in artifact_types %}
-        <option value="{{ art }}" {% if form_data.artifact_type == art %}selected{% endif %}>{{ art }}</option>
-        {% endfor %}
-      </select>
     </div>
 
     {% if warnings %}
     <div class="form-group">
       <label style="display:flex; align-items:center; gap:8px; font-weight:600; font-size:0.9rem;">
         <input type="checkbox" name="confirm_override" value="yes" />
-        I reviewed the warning above — save this note anyway
+        I reviewed the warning above — save this topic anyway
       </label>
     </div>
     {% endif %}

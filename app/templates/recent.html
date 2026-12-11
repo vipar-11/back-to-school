@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Recent Activity — {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="card">
+  <h2 class="card-title" style="margin-bottom:4px;">&#128337; Recent Activity</h2>
+  <p class="text-muted" style="margin:0;">
+    Latest topics and pages added across all subject notebooks. Tap any item to open it directly.
+  </p>
+</div>
+
+{% if activities %}
+<div class="card" style="padding:0; overflow:hidden;">
+  {% for act in activities %}
+  <a
+    href="{{ act.url }}"
+    style="display:flex; align-items:center; gap:12px; padding:13px 16px; text-decoration:none; color:inherit; {% if not loop.last %}border-bottom:1px solid var(--border);{% endif %}"
+  >
+    <div style="flex:1; min-width:0;">
+      <div class="check-meta" style="margin-top:0; margin-bottom:4px;">
+        <span class="badge badge-primary">{{ act.subject }}</span>
+        {% if act.page_count > 0 %}
+        <span class="badge">{{ act.page_count }} page{% if act.page_count != 1 %}s{% endif %}</span>
+        {% endif %}
+        <span class="text-muted">{{ act.note_date.strftime("%d %b %Y") }}</span>
+      </div>
+      <div class="check-title" style="font-size:0.96rem;">{{ act.topic }}</div>
+      <div class="text-muted" style="font-size:0.78rem; margin-top:2px;">Added by {{ act.author }}</div>
+    </div>
+    <span style="font-size:1.3rem; color:var(--text-muted); flex-shrink:0;">&rsaquo;</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <div class="empty-state">
+    <p style="margin-top:0;">No recent activity yet.</p>
+    <a href="/" class="btn btn-primary btn-sm">Open Notebooks</a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

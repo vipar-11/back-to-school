@@ -288,7 +288,6 @@ def test_running_subject_notebooks_bow_duplicate_and_relevance_checks(client: Te
     nb_view = client.get("/notebooks/Mathematics")
     assert nb_view.status_code == 200
     assert "Fake Chapter 5 - Linear Equations" in nb_view.text
-    assert "Class Notes" in nb_view.text
 
     # 3. Duplicate Check (Bag-of-Words): submitting near-identical note triggers warning instead of saving
     dup = client.post(
@@ -459,7 +458,13 @@ def test_sarvam_html_table_sanitization_and_rendering(client: TestClient):
     )
     assert resp.status_code == 303
 
-    view = client.get("/notebooks/Science")
+    # Table of Contents shows the item; clicking through opens its contents view
+    toc_view = client.get("/notebooks/Science")
+    assert toc_view.status_code == 200
+    assert "Table of Contents" in toc_view.text
+    assert "Fake Chapter 3 - Force and Pressure" in toc_view.text
+
+    view = client.get("/notebooks/Science/view?topic=Fake+Chapter+3+-+Force+and+Pressure")
     assert view.status_code == 200
     assert 'class="note-html-content"' in view.text
     assert "<th>Force (N)</th>" in view.text
@@ -512,8 +517,13 @@ def test_keep_original_image_alongside_individual_html_pages_and_redo_ocr(client
     )
     assert save.status_code == 303
 
-    # Running notebook displays paginated viewer (Page 1 of 2), individual HTML iframe, original image, and per-page Redo OCR
-    view = client.get("/notebooks/Science")
+    # Table of Contents lists the entry with 2 pages; clicking through opens the paginated viewer
+    toc = client.get("/notebooks/Science")
+    assert toc.status_code == 200
+    assert "Fake Chapter 4 - Elements" in toc.text
+    assert "2 pages" in toc.text
+
+    view = client.get("/notebooks/Science/view?topic=Fake+Chapter+4+-+Elements")
     assert view.status_code == 200
     assert "2 pages" in view.text
     assert "/notebook-pages/1/html" in view.text
@@ -558,11 +568,11 @@ def test_smart_chapter_picker_existing_and_new_chapter(client: TestClient):
     )
     assert r1.status_code == 303
 
-    # 2. Next time user visits Add Note, "Fake Chapter 1 - Cells" appears in the existing chapters dropdown
+    # 2. Next time user visits Add Note, "Fake Chapter 1 - Cells" appears in the existing entries dropdown
     add_page = client.get("/notebooks/Science/add?mode=manual")
     assert add_page.status_code == 200
     assert "Fake Chapter 1 - Cells" in add_page.text
-    assert "+ Add a new chapter..." in add_page.text
+    assert "+ Add a new topic..." in add_page.text
 
     # 3. User selects the existing chapter directly via chapter_select
     r2 = client.post(
@@ -580,10 +590,22 @@ def test_smart_chapter_picker_existing_and_new_chapter(client: TestClient):
     )
     assert r2.status_code == 303
 
-    nb_view = client.get("/notebooks/Science?chapter=Fake+Chapter+1+-+Cells")
-    assert nb_view.status_code == 200
-    assert "Fake Chapter 1 - Cells" in nb_view.text
-    assert "Worksheet" in nb_view.text
+    # Table of Contents groups both notes under 1 TOC topic
+    toc_view = client.get("/notebooks/Science")
+    assert toc_view.status_code == 200
+    assert "Fake Chapter 1 - Cells" in toc_view.text
+    assert "1 topic" in toc_view.text
+
+    # Notebooks landing page shows topic count (1 topic) instead of note count
+    shelf = client.get("/")
+    assert "1 topic" in shelf.text
+    assert "notes</span>" not in shelf.text
+
+    # Clicking that TOC item shows both entries inside it
+    topic_view = client.get("/notebooks/Science/view?topic=Fake+Chapter+1+-+Cells")
+    assert topic_view.status_code == 200
+    assert "Fake cell nucleus cytoplasm" in topic_view.text
+    assert "Fake plant animal organ" in topic_view.text
 
 
 def test_simplified_upload_ui_and_admin_only_ocr_controls(client: TestClient):
@@ -592,21 +614,21 @@ def test_simplified_upload_ui_and_admin_only_ocr_controls(client: TestClient):
     _setup_admin(client)
     today = date.today().isoformat()
 
-    # 1. Subject page has single "+ Add Note" button (not separate Scan Note / Upload e-Doc)
+    # 1. Subject page has single "+ Add Topic" button
     subj_page = client.get("/notebooks/Science")
-    assert "+ Add Note" in subj_page.text
+    assert "+ Add Topic" in subj_page.text
     assert "Scan Note" not in subj_page.text
     assert "Upload e-Doc" not in subj_page.text
 
-    # 2. Add Note page has no Type Manually / Note Title / Optional Summary, has Crop modal & 4 artifact types
+    # 2. Add Topic page has no Type Manually / Note Title / Optional Summary / Artifact Type / trim sliders
     add_page = client.get("/notebooks/Science/add")
     assert add_page.status_code == 200
     assert "Type Manually" not in add_page.text
     assert "Note Title" not in add_page.text
     assert "Optional Summary" not in add_page.text
+    assert "Artifact Type" not in add_page.text
+    assert 'type="range"' not in add_page.text
     assert "js-crop-modal" in add_page.text
-    assert "Homework Questions" in add_page.text
-    assert "Formula Sheet" not in add_page.text
 
     # 3. Upload a scanned PNG and save WITHOUT providing a title (auto-generated from chapter + artifact)
     png_bytes = b"\x89PNG\r\n\x1a\nfake-image-bytes"
@@ -630,8 +652,8 @@ def test_simplified_upload_ui_and_admin_only_ocr_controls(client: TestClient):
     )
     assert save.status_code == 303
 
-    # Admin sees Redo OCR
-    admin_view = client.get("/notebooks/Science")
+    # Admin sees Redo OCR on the item contents view
+    admin_view = client.get("/notebooks/Science/view?topic=Fake+Chapter+2+-+Light")
     assert "Fake Chapter 2 - Light" in admin_view.text
     assert "Redo OCR" in admin_view.text
 
@@ -647,7 +669,7 @@ def test_simplified_upload_ui_and_admin_only_ocr_controls(client: TestClient):
         },
         follow_redirects=False,
     )
-    student_view = client.get("/notebooks/Science")
+    student_view = client.get("/notebooks/Science/view?topic=Fake+Chapter+2+-+Light")
     assert student_view.status_code == 200
     assert "Fake Chapter 2 - Light" in student_view.text
     assert "Redo OCR" not in student_view.text
@@ -656,3 +678,256 @@ def test_simplified_upload_ui_and_admin_only_ocr_controls(client: TestClient):
     # Direct POST to Redo OCR is forbidden (403) for students
     redo_forbidden = client.post("/notebooks/Science/notes/1/pages/1/redo-ocr", follow_redirects=False)
     assert redo_forbidden.status_code == 403
+
+
+def test_reorder_topics_and_add_and_reorder_pages_within_topic(client: TestClient):
+    import json
+
+    _setup_admin(client)
+    today = date.today().isoformat()
+
+    # Create two topics in Science
+    client.post(
+        "/notebooks/Science/add",
+        data={
+            "target_subject": "Science",
+            "note_date": today,
+            "chapter_select": "__new__",
+            "chapter_new": "Fake Topic Alpha",
+            "artifact_type": "Class Notes",
+            "content": "Fake alpha force gravity friction notes",
+        },
+        follow_redirects=False,
+    )
+    client.post(
+        "/notebooks/Science/add",
+        data={
+            "target_subject": "Science",
+            "note_date": today,
+            "chapter_select": "__new__",
+            "chapter_new": "Fake Topic Beta",
+            "artifact_type": "Worksheet",
+            "content": "Fake beta lens mirror reflection light notes",
+        },
+        follow_redirects=False,
+    )
+
+    # Verify both topics appear in Table of Contents, then move Beta up above Alpha
+    toc_before = client.get("/notebooks/Science?reorder=1").text
+    assert "Fake Topic Alpha" in toc_before
+    assert "Fake Topic Beta" in toc_before
+
+    # Move whichever is second up to first
+    first_pos_alpha = toc_before.index("Fake Topic Alpha")
+    first_pos_beta = toc_before.index("Fake Topic Beta")
+    second_topic = "Fake Topic Beta" if first_pos_alpha < first_pos_beta else "Fake Topic Alpha"
+    first_topic = "Fake Topic Alpha" if second_topic == "Fake Topic Beta" else "Fake Topic Beta"
+
+    mv = client.post(
+        "/notebooks/Science/reorder-topics",
+        data={"topic": second_topic, "direction": "up"},
+        follow_redirects=False,
+    )
+    assert mv.status_code == 303
+    toc_after = client.get("/notebooks/Science").text
+    assert toc_after.index(second_topic) < toc_after.index(first_topic)
+
+    # Now upload Page 1 into Fake Topic Alpha, then use "+ Add Pages" to append Page 2
+    p1 = client.post(
+        "/api/notebooks/process",
+        data={"subject": "Science"},
+        files=[("files", ("fake_p1.png", b"\x89PNG\r\n\x1a\np1", "image/png"))],
+    ).json()["pages"]
+    client.post(
+        "/notebooks/Science/add",
+        data={
+            "target_subject": "Science",
+            "note_date": today,
+            "chapter_select": "Fake Topic Alpha",
+            "artifact_type": "Class Notes",
+            "saved_pages_json": json.dumps(p1),
+        },
+        follow_redirects=False,
+    )
+
+    # Add Pages pre-selects Fake Topic Alpha
+    add_more = client.get("/notebooks/Science/add?topic=Fake+Topic+Alpha")
+    assert add_more.status_code == 200
+    assert 'data-preselected="Fake Topic Alpha"' in add_more.text
+
+    p2 = client.post(
+        "/api/notebooks/process",
+        data={"subject": "Science"},
+        files=[("files", ("fake_p2.png", b"\x89PNG\r\n\x1a\np2", "image/png"))],
+    ).json()["pages"]
+    client.post(
+        "/notebooks/Science/add",
+        data={
+            "target_subject": "Science",
+            "note_date": today,
+            "chapter_select": "Fake Topic Alpha",
+            "artifact_type": "Class Notes",
+            "saved_pages_json": json.dumps(p2),
+        },
+        follow_redirects=False,
+    )
+
+    # Normal topic view shows single "Edit" button (not separate Reorder Pages / + Add Pages)
+    topic_normal = client.get("/notebooks/Science/view?topic=Fake+Topic+Alpha").text
+    assert ">Edit<" in topic_normal
+    assert "+ Add Pages" not in topic_normal
+    assert "Reorder Pages" not in topic_normal
+
+    # Edit mode (?edit=1) reveals + Add Pages, reorder arrows, and Delete page buttons
+    topic_before = client.get("/notebooks/Science/view?topic=Fake+Topic+Alpha&edit=1").text
+    assert "+ Add Pages" in topic_before
+    assert topic_before.index("fake_p1.png") < topic_before.index("fake_p2.png")
+
+    # Move page 2 (id=2) UP above page 1 (id=1)
+    rp = client.post(
+        "/notebooks/Science/reorder-pages",
+        data={"topic": "Fake Topic Alpha", "page_id": "2", "direction": "up"},
+        follow_redirects=False,
+    )
+    assert rp.status_code == 303
+
+    topic_after = client.get("/notebooks/Science/view?topic=Fake+Topic+Alpha&edit=1").text
+    assert topic_after.index("fake_p2.png") < topic_after.index("fake_p1.png")
+
+    # Delete page 1 (id=1) individually from inside Edit mode
+    del_pg = client.post(
+        "/notebooks/Science/notes/3/pages/1/delete",
+        data={"topic": "Fake Topic Alpha"},
+        follow_redirects=False,
+    )
+    assert del_pg.status_code == 303
+    topic_after_del = client.get("/notebooks/Science/view?topic=Fake+Topic+Alpha&edit=1").text
+    assert "fake_p2.png" in topic_after_del
+    assert "fake_p1.png" not in topic_after_del
+    assert "js-edit-saved-crop" in topic_after_del
+
+    # Replace image on page 2 (simulating Crop & Save inside Edit mode)
+    cropped_bytes = b"\xff\xd8\xff\xe0fake-cropped-jpeg-bytes"
+    rep = client.post(
+        "/notebooks/Science/notes/4/pages/2/replace-image",
+        files={"file": ("fake_p2.jpg", cropped_bytes, "image/jpeg")},
+    )
+    assert rep.status_code == 200
+    assert rep.json()["ok"] is True
+    assert client.get("/notebook-pages/2/original?inline=true").content == cropped_bytes
+
+    # Recent Activity page shows latest notebook activity and bottom nav has only Notebooks & Recent Activity
+    recent = client.get("/recent")
+    assert recent.status_code == 200
+    assert "Recent Activity" in recent.text
+    assert "Fake Topic Alpha" in recent.text
+    assert "Fake Topic Beta" in recent.text
+    assert "/browse" not in recent.text
+    assert 'href="/post"' not in recent.text
+
+
+def test_5x9_timetable_admin_edit_and_student_readonly(client: TestClient):
+    _setup_admin(client)
+
+    # Global Timetable modal & Ask Chatbot button appear on main pages
+    home = client.get("/")
+    assert "js-open-timetable-btn" in home.text
+    assert "js-open-chat-btn" in home.text
+
+    # Admin designs 5-day x 9-period timetable
+    edit_page = client.get("/timetable/edit")
+    assert edit_page.status_code == 200
+    assert "slot_Monday_1" in edit_page.text
+    assert "slot_Friday_9" in edit_page.text
+
+    save = client.post(
+        "/timetable/edit",
+        data={
+            "slot_Monday_1": "Mathematics",
+            "slot_Monday_2": "Science",
+            "slot_Friday_9": "Library",
+        },
+        follow_redirects=False,
+    )
+    assert save.status_code == 303
+
+    # Read-only JSON API returns full 5x9 grid
+    api_tt = client.get("/api/timetable")
+    assert api_tt.status_code == 200
+    tt = api_tt.json()
+    assert len(tt["days"]) == 5
+    assert len(tt["periods"]) == 9
+    assert tt["grid"]["Monday"]["1"] == "Mathematics"
+    assert tt["grid"]["Monday"]["2"] == "Science"
+    assert tt["grid"]["Friday"]["9"] == "Library"
+
+    # Regular student can read timetable API but gets 403 on /timetable/edit
+    client.post("/auth/logout", follow_redirects=False)
+    client.post(
+        "/auth/register",
+        data={
+            "invite_code": "FAKE8A",
+            "display_name": "Fake Name2",
+            "username": "fake-student1",
+            "password": "fake-passwd2",
+        },
+        follow_redirects=False,
+    )
+    assert client.get("/api/timetable").status_code == 200
+    assert client.get("/api/timetable").json()["is_admin"] is False
+    assert client.get("/timetable/edit").status_code == 403
+    assert client.post("/timetable/edit", data={"slot_Monday_1": "Hacked"}).status_code == 403
+
+
+def test_readonly_chatbot_tools_timetable_recent_and_topic_links(client: TestClient):
+    _setup_admin(client)
+    today = date.today().isoformat()
+
+    # Populate timetable & two notebook topics
+    client.post(
+        "/timetable/edit",
+        data={"slot_Monday_1": "Mathematics", "slot_Monday_2": "English Literature"},
+        follow_redirects=False,
+    )
+    client.post(
+        "/notebooks/English%20Literature/add",
+        data={
+            "target_subject": "English Literature",
+            "note_date": today,
+            "chapter_select": "__new__",
+            "chapter_new": "Fake English Worksheet 1",
+            "content": "Fake poem stanza metaphor character sketch worksheet.",
+        },
+        follow_redirects=False,
+    )
+    client.post(
+        "/notebooks/Science/add",
+        data={
+            "target_subject": "Science",
+            "note_date": today,
+            "chapter_select": "__new__",
+            "chapter_new": "Fake Force Notes",
+            "content": "Fake force pressure friction gravity notes.",
+        },
+        follow_redirects=False,
+    )
+
+    # 1. Ask about Monday timetable
+    r_tt = client.post("/api/chat", json={"message": "Show Monday timetable"})
+    assert r_tt.status_code == 200
+    assert "Mathematics" in r_tt.json()["answer"]
+    assert "English Literature" in r_tt.json()["answer"]
+
+    # 2. Ask "What did we do in school today?"
+    r_today = client.post("/api/chat", json={"message": "What did we do in school today?"})
+    assert r_today.status_code == 200
+    today_data = r_today.json()
+    assert "Fake English Worksheet 1" in today_data["answer"]
+    assert any("/notebooks/English%20Literature/view?topic=" in lnk["url"] for lnk in today_data["links"])
+
+    # 3. Ask for "english worksheet" -> returns direct link to the topic
+    r_ws = client.post("/api/chat", json={"message": "english worksheet"})
+    assert r_ws.status_code == 200
+    ws_data = r_ws.json()
+    assert "Fake English Worksheet 1" in ws_data["answer"]
+    assert any("Fake+English+Worksheet+1" in lnk["url"] for lnk in ws_data["links"])

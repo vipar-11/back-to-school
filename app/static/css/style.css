@@ -678,6 +678,129 @@ textarea.form-control {
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
 }
 
+/* 5x9 Timetable Table */
+.tt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  min-width: 480px;
+}
+
+.tt-table th,
+.tt-table td {
+  border: 1px solid var(--border);
+  padding: 6px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.tt-table th {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.tt-table th.tt-today,
+.tt-table td.tt-today {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.tt-period-col {
+  background: var(--surface-alt);
+  width: 46px;
+  white-space: nowrap;
+}
+
+.tt-input {
+  width: 100%;
+  min-width: 78px;
+  padding: 6px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-family: inherit;
+}
+
+.tt-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+/* Floating Read-Only Class Assistant Button & Drawer */
+.chat-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--nav-height) + 14px);
+  z-index: 45;
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  padding: 11px 18px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(79, 70, 229, 0.38);
+}
+
+.chat-fab:hover {
+  background: var(--primary-hover);
+}
+
+.chat-modal-card {
+  display: flex;
+  flex-direction: column;
+  max-height: 84vh;
+}
+
+.chat-messages {
+  flex: 1;
+  min-height: 220px;
+  max-height: 48vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.chat-msg {
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  max-width: 90%;
+}
+
+.chat-msg-user {
+  align-self: flex-end;
+  background: var(--primary);
+  color: #fff;
+}
+
+.chat-msg-bot {
+  align-self: flex-start;
+  background: #fff;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.chat-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.js-chat-chip {
+  cursor: pointer;
+}
+
 .empty-state {
   text-align: center;
   padding: 24px 14px;

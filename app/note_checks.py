@@ -63,14 +63,16 @@ def check_duplicates(
     existing_notes: list[Any],
     threshold: float = 0.60,
 ) -> list[dict[str, Any]]:
-    """Compare new note against existing notes using Bag-of-Words similarity."""
-    candidate_text = f"{new_title}\n{new_content}".strip()
-    if not tokenize(candidate_text):
+    """Compare new note body/OCR content against existing notes using Bag-of-Words similarity."""
+    candidate_text = (new_content or "").strip()
+    if len(tokenize(candidate_text)) < 3:
         return []
 
     matches = []
     for note in existing_notes:
-        existing_text = f"{note.title}\n{note.content}".strip()
+        existing_text = (note.content or "").strip()
+        if len(tokenize(existing_text)) < 3:
+            continue
         cos = bow_cosine_similarity(candidate_text, existing_text)
         jac = bow_jaccard_similarity(candidate_text, existing_text)
         # Combined score favors cosine while respecting shared unique vocabulary

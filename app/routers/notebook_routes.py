@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from typing import List
 from urllib.parse import quote, quote_plus
+import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -16,7 +17,7 @@ from app.config import settings
 from app.constants import ARTIFACT_TYPES, IMAGE_PREVIEW_EXTENSIONS, NOTEBOOK_SUBJECTS
 from app.database import get_db
 from app.file_service import delete_stored_file
-from app.models import NotebookAttachment, NotebookNote, NotebookPage, User
+from app.models import NotebookAttachment, NotebookNote, NotebookPage, NotebookTopicOrder, User
 from app.note_checks import check_duplicates, check_subject_relevance
 from app.ocr_service import (
     extract_text_from_upload,
@@ -122,24 +123,26 @@ def _existing_notes_for_checks(db: Session, class_id: int, subject: str):
 
 
 def _render_notebooks_shelf(request: Request, notice: str, db: Session, user: User):
-    rows = db.execute(
-        select(
-            NotebookNote.subject,
-            func.count(NotebookNote.id).label("note_count"),
-            func.max(NotebookNote.note_date).label("latest_date"),
+    notes = list(
+        db.scalars(
+            select(NotebookNote)
+            .where(NotebookNote.class_id == user.class_id)
         )
-        .where(NotebookNote.class_id == user.class_id)
-        .group_by(NotebookNote.subject)
-    ).all()
-
-    stats = {r.subject: {"count": r.note_count, "latest_date": r.latest_date} for r in rows}
+    )
+    stats: dict[str, dict] = {}
+    for n in notes:
+        entry = stats.setdefault(n.subject, {"topics": set(), "latest_date": n.note_date})
+        topic_name = (n.chapter or n.title or "Untitled").strip()
+        entry["topics"].add(topic_name)
+        if n.note_date > entry["latest_date"]:
+            entry["latest_date"] = n.note_date
 
     subject_cards = [
         {
             "subject": s,
             "url_slug": quote(s, safe=""),
-            "count": stats.get(s, {}).get("count", 0),
-            "latest_date": stats.get(s, {}).get("latest_date"),
+            "topic_count": len(stats[s]["topics"]) if s in stats else 0,
+            "latest_date": stats[s]["latest_date"] if s in stats else None,
         }
         for s in NOTEBOOK_SUBJECTS
     ]
@@ -152,6 +155,48 @@ def _render_notebooks_shelf(request: Request, notice: str, db: Session, user: Us
             "active_tab": "notebooks",
             "notice": notice,
             "subject_cards": subject_cards,
+        },
+    )
+
+
+@router.get("/recent", response_class=HTMLResponse)
+def recent_activity_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Latest activity across all subject notebooks so users can jump straight in."""
+    recent_notes = list(
+        db.scalars(
+            select(NotebookNote)
+            .options(selectinload(NotebookNote.created_by), selectinload(NotebookNote.pages))
+            .where(NotebookNote.class_id == user.class_id)
+            .order_by(NotebookNote.created_at.desc())
+            .limit(40)
+        )
+    )
+    activities = []
+    for n in recent_notes:
+        topic_name = (n.chapter or n.title or "Untitled").strip()
+        activities.append(
+            {
+                "subject": n.subject,
+                "topic": topic_name,
+                "url": f"/notebooks/{quote(n.subject, safe='')}/view?topic={quote_plus(topic_name)}",
+                "page_count": len(n.pages),
+                "note_date": n.note_date,
+                "created_at": n.created_at,
+                "author": n.created_by.display_name,
+            }
+        )
+
+    return templates.TemplateResponse(
+        request,
+        "recent.html",
+        {
+            "user": user,
+            "active_tab": "recent",
+            "activities": activities,
         },
     )
 
@@ -176,18 +221,70 @@ def notebooks_shelf(
     return _render_notebooks_shelf(request, notice, db, user)
 
 
+def _get_topic_order_map(db: Session, class_id: int, subject: str) -> dict[str, int]:
+    rows = db.scalars(
+        select(NotebookTopicOrder)
+        .where(
+            NotebookTopicOrder.class_id == class_id,
+            NotebookTopicOrder.subject == subject,
+        )
+        .order_by(NotebookTopicOrder.sort_order.asc(), NotebookTopicOrder.id.asc())
+    ).all()
+    return {r.topic: r.sort_order for r in rows}
+
+
+def _sync_topic_orders(db: Session, class_id: int, subject: str, topics_in_order: list[str]) -> list[NotebookTopicOrder]:
+    """Ensure every topic in topics_in_order has a NotebookTopicOrder row with clean sequential sort_order."""
+    existing_rows = list(
+        db.scalars(
+            select(NotebookTopicOrder)
+            .where(
+                NotebookTopicOrder.class_id == class_id,
+                NotebookTopicOrder.subject == subject,
+            )
+            .order_by(NotebookTopicOrder.sort_order.asc(), NotebookTopicOrder.id.asc())
+        )
+    )
+    by_topic = {r.topic: r for r in existing_rows}
+    ordered_rows: list[NotebookTopicOrder] = []
+
+    # Keep existing ordered topics that still exist
+    topic_set = set(topics_in_order)
+    for r in existing_rows:
+        if r.topic in topic_set:
+            ordered_rows.append(r)
+
+    # Append any new topics not yet in NotebookTopicOrder
+    for t in topics_in_order:
+        if t not in by_topic:
+            new_row = NotebookTopicOrder(
+                class_id=class_id,
+                subject=subject,
+                topic=t,
+                sort_order=len(ordered_rows) + 1,
+            )
+            db.add(new_row)
+            ordered_rows.append(new_row)
+
+    for idx, r in enumerate(ordered_rows, 1):
+        r.sort_order = idx
+    db.flush()
+    return ordered_rows
+
+
 @router.get("/notebooks/{subject}", response_class=HTMLResponse)
 def subject_notebook_view(
     subject: str,
     request: Request,
     q: str = Query(default=""),
-    chapter: str = Query(default=""),
     artifact_type: str = Query(default=""),
+    reorder: int = Query(default=0),
     notice: str = "",
     error: str = "",
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    """Table of Contents view for a subject notebook."""
     valid_subject = _validate_subject(subject)
 
     stmt = (
@@ -195,15 +292,12 @@ def subject_notebook_view(
         .options(
             selectinload(NotebookNote.created_by),
             selectinload(NotebookNote.pages),
-            selectinload(NotebookNote.attachments),
         )
         .where(
             NotebookNote.class_id == user.class_id,
             NotebookNote.subject == valid_subject,
         )
     )
-    if chapter.strip():
-        stmt = stmt.where(NotebookNote.chapter == chapter.strip())
     if artifact_type.strip():
         stmt = stmt.where(NotebookNote.artifact_type == artifact_type.strip())
     if q.strip():
@@ -219,7 +313,29 @@ def subject_notebook_view(
 
     notes = list(db.scalars(stmt.order_by(NotebookNote.note_date.desc(), NotebookNote.created_at.desc())))
 
-    chapters = _get_subject_chapters(db, user.class_id, valid_subject)
+    grouped: dict[str, dict] = {}
+    for n in notes:
+        topic_name = (n.chapter or n.title or "Untitled").strip()
+        if topic_name not in grouped:
+            grouped[topic_name] = {
+                "topic": topic_name,
+                "topic_url": f"/notebooks/{quote(valid_subject, safe='')}/view?topic={quote_plus(topic_name)}",
+                "note_count": 0,
+                "page_count": 0,
+                "artifact_types": [],
+                "latest_date": n.note_date,
+            }
+        entry = grouped[topic_name]
+        entry["note_count"] += 1
+        entry["page_count"] += len(n.pages)
+        if n.artifact_type not in entry["artifact_types"]:
+            entry["artifact_types"].append(n.artifact_type)
+        if n.note_date > entry["latest_date"]:
+            entry["latest_date"] = n.note_date
+
+    order_map = _get_topic_order_map(db, user.class_id, valid_subject)
+    toc_items = list(grouped.values())
+    toc_items.sort(key=lambda item: (order_map.get(item["topic"], 10_000), -item["latest_date"].toordinal()))
 
     return templates.TemplateResponse(
         request,
@@ -229,12 +345,119 @@ def subject_notebook_view(
             "active_tab": "notebooks",
             "subject": valid_subject,
             "subject_slug": quote(valid_subject, safe=""),
-            "notes": notes,
-            "chapters": chapters,
+            "toc_items": toc_items,
+            "total_notes": len(notes),
             "artifact_types": ARTIFACT_TYPES,
             "q": q,
-            "selected_chapter": chapter,
             "selected_artifact": artifact_type,
+            "reorder_mode": bool(reorder),
+            "notice": notice,
+            "error": error,
+        },
+    )
+
+
+@router.post("/notebooks/{subject}/reorder-topics")
+def reorder_subject_topics(
+    subject: str,
+    topic: str = Form(...),
+    direction: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    valid_subject = _validate_subject(subject)
+    notes = list(
+        db.scalars(
+            select(NotebookNote)
+            .where(
+                NotebookNote.class_id == user.class_id,
+                NotebookNote.subject == valid_subject,
+            )
+            .order_by(NotebookNote.note_date.desc(), NotebookNote.created_at.desc())
+        )
+    )
+    unique_topics: list[str] = []
+    for n in notes:
+        t = (n.chapter or n.title or "Untitled").strip()
+        if t not in unique_topics:
+            unique_topics.append(t)
+
+    ordered_rows = _sync_topic_orders(db, user.class_id, valid_subject, unique_topics)
+    idx = next((i for i, r in enumerate(ordered_rows) if r.topic == topic.strip()), -1)
+    if idx != -1:
+        if direction == "up" and idx > 0:
+            ordered_rows[idx].sort_order, ordered_rows[idx - 1].sort_order = (
+                ordered_rows[idx - 1].sort_order,
+                ordered_rows[idx].sort_order,
+            )
+        elif direction == "down" and idx < len(ordered_rows) - 1:
+            ordered_rows[idx].sort_order, ordered_rows[idx + 1].sort_order = (
+                ordered_rows[idx + 1].sort_order,
+                ordered_rows[idx].sort_order,
+            )
+    db.commit()
+    return RedirectResponse(url=f"/notebooks/{quote(valid_subject, safe='')}?reorder=1", status_code=303)
+
+
+@router.get("/notebooks/{subject}/view", response_class=HTMLResponse)
+def subject_notebook_topic_view(
+    subject: str,
+    request: Request,
+    topic: str = Query(default=""),
+    edit: int = Query(default=0),
+    notice: str = "",
+    error: str = "",
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """View all notes and unified paginated pages inside a single Topic."""
+    valid_subject = _validate_subject(subject)
+    clean_topic = topic.strip()
+
+    all_notes = list(
+        db.scalars(
+            select(NotebookNote)
+            .options(
+                selectinload(NotebookNote.created_by),
+                selectinload(NotebookNote.pages),
+                selectinload(NotebookNote.attachments),
+            )
+            .where(
+                NotebookNote.class_id == user.class_id,
+                NotebookNote.subject == valid_subject,
+            )
+            .order_by(NotebookNote.note_date.desc(), NotebookNote.created_at.desc())
+        )
+    )
+
+    notes = [
+        n for n in all_notes if (n.chapter or n.title or "Untitled").strip() == clean_topic
+    ]
+
+    topic_pages: list[NotebookPage] = []
+    for n in notes:
+        topic_pages.extend(n.pages)
+    topic_pages.sort(key=lambda pg: (pg.page_number, pg.id))
+
+    artifact_badges: list[str] = []
+    for n in notes:
+        if n.artifact_type not in artifact_badges:
+            artifact_badges.append(n.artifact_type)
+
+    return templates.TemplateResponse(
+        request,
+        "notebook_topic.html",
+        {
+            "user": user,
+            "active_tab": "notebooks",
+            "subject": valid_subject,
+            "subject_slug": quote(valid_subject, safe=""),
+            "topic": clean_topic or "Topic",
+            "topic_encoded": quote_plus(clean_topic),
+            "notes": notes,
+            "topic_pages": topic_pages,
+            "artifact_badges": artifact_badges,
+            "edit_mode": bool(edit),
             "notice": notice,
             "error": error,
             "is_image_filename": _is_image_filename,
@@ -243,11 +466,141 @@ def subject_notebook_view(
     )
 
 
+@router.post("/notebooks/{subject}/reorder-pages")
+def reorder_topic_pages(
+    subject: str,
+    topic: str = Form(...),
+    page_id: int = Form(...),
+    direction: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    valid_subject = _validate_subject(subject)
+    clean_topic = topic.strip()
+
+    all_notes = list(
+        db.scalars(
+            select(NotebookNote)
+            .options(selectinload(NotebookNote.pages))
+            .where(
+                NotebookNote.class_id == user.class_id,
+                NotebookNote.subject == valid_subject,
+            )
+        )
+    )
+    topic_pages: list[NotebookPage] = []
+    for n in all_notes:
+        if (n.chapter or n.title or "Untitled").strip() == clean_topic:
+            topic_pages.extend(n.pages)
+    topic_pages.sort(key=lambda pg: (pg.page_number, pg.id))
+
+    for idx, pg in enumerate(topic_pages, 1):
+        pg.page_number = idx
+
+    pos = next((i for i, pg in enumerate(topic_pages) if pg.id == page_id), -1)
+    if pos != -1:
+        if direction == "up" and pos > 0:
+            topic_pages[pos].page_number, topic_pages[pos - 1].page_number = (
+                topic_pages[pos - 1].page_number,
+                topic_pages[pos].page_number,
+            )
+        elif direction == "down" and pos < len(topic_pages) - 1:
+            topic_pages[pos].page_number, topic_pages[pos + 1].page_number = (
+                topic_pages[pos + 1].page_number,
+                topic_pages[pos].page_number,
+            )
+
+    db.commit()
+    return RedirectResponse(
+        url=f"/notebooks/{quote(valid_subject, safe='')}/view?topic={quote_plus(clean_topic)}&edit=1",
+        status_code=303,
+    )
+
+
+@router.post("/notebooks/{subject}/notes/{note_id}/pages/{page_id}/delete")
+def delete_notebook_page(
+    subject: str,
+    note_id: int,
+    page_id: int,
+    topic: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Delete a single page from a topic (along with its original & HTML files)."""
+    valid_subject = _validate_subject(subject)
+    pg = db.get(NotebookPage, page_id)
+    if not pg or pg.note_id != note_id or pg.note.class_id != user.class_id:
+        raise HTTPException(status_code=404, detail="Page not found")
+
+    parent_note = db.scalar(
+        select(NotebookNote)
+        .options(selectinload(NotebookNote.pages))
+        .where(NotebookNote.id == note_id)
+    )
+    topic_name = topic.strip() or (parent_note.chapter or parent_note.title or "Untitled").strip()
+
+    if user.role == "admin" or (parent_note and parent_note.created_by_id == user.id):
+        if pg.stored_filename:
+            delete_stored_file(pg.stored_filename)
+        if pg.html_filename:
+            delete_stored_file(pg.html_filename)
+        db.delete(pg)
+        db.flush()
+
+        # If this was the last page of a page-only note (no text content), remove the empty parent note
+        if parent_note:
+            db.refresh(parent_note)
+            if not parent_note.pages and not (parent_note.content or "").strip():
+                db.delete(parent_note)
+        db.commit()
+
+    return RedirectResponse(
+        url=f"/notebooks/{quote(valid_subject, safe='')}/view?topic={quote_plus(topic_name)}&edit=1&notice=Page+deleted.",
+        status_code=303,
+    )
+
+
+@router.post("/notebooks/{subject}/notes/{note_id}/pages/{page_id}/replace-image")
+async def replace_notebook_page_image(
+    subject: str,
+    note_id: int,
+    page_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Replace an existing page's saved image after cropping/rotating in Topic Edit mode."""
+    _validate_subject(subject)
+    pg = db.get(NotebookPage, page_id)
+    if not pg or pg.note_id != note_id or pg.note.class_id != user.class_id:
+        raise HTTPException(status_code=404, detail="Page not found")
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        return JSONResponse({"ok": False, "error": "Empty image"}, status_code=400)
+
+    max_bytes = settings.max_upload_mb * 1024 * 1024
+    if len(raw_bytes) > max_bytes:
+        return JSONResponse({"ok": False, "error": "Image too large"}, status_code=400)
+
+    old_stored = pg.stored_filename
+    new_stored = f"{uuid.uuid4().hex}.jpg"
+    (settings.upload_path / new_stored).write_bytes(raw_bytes)
+    pg.stored_filename = new_stored
+    pg.file_size = len(raw_bytes)
+    pg.content_type = file.content_type or "image/jpeg"
+    db.commit()
+    if old_stored and old_stored != new_stored:
+        delete_stored_file(old_stored)
+    return JSONResponse({"ok": True, "file_size": len(raw_bytes), "stored_filename": new_stored})
+
+
 @router.get("/notebooks/{subject}/add", response_class=HTMLResponse)
 def add_notebook_note_page(
     subject: str,
     request: Request,
     mode: str = Query(default="camera"),
+    topic: str = Query(default=""),
     error: str = "",
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -255,6 +608,7 @@ def add_notebook_note_page(
     valid_subject = _validate_subject(subject)
     valid_mode = mode if mode in ("camera", "doc", "manual") else "camera"
     existing_chapters = _get_subject_chapters(db, user.class_id, valid_subject)
+    preselected_topic = topic.strip()
     return templates.TemplateResponse(
         request,
         "notebook_add.html",
@@ -268,6 +622,7 @@ def add_notebook_note_page(
             "artifact_types": ARTIFACT_TYPES,
             "today_iso": date.today().isoformat(),
             "mode": valid_mode,
+            "preselected_topic": preselected_topic,
             "show_review_form": valid_mode == "manual",
             "sarvam_available": is_sarvam_available(),
             "ai_available": is_ai_available(),
@@ -276,7 +631,7 @@ def add_notebook_note_page(
             "form_data": {
                 "subject": valid_subject,
                 "note_date": date.today().isoformat(),
-                "chapter": "",
+                "chapter": preselected_topic,
                 "artifact_type": "Class Notes",
                 "title": "",
                 "content": "",
@@ -558,11 +913,30 @@ async def create_notebook_note(
             status_code=200,
         )
 
+    # Compute starting page_number so newly added pages append cleanly after existing pages in this topic
+    topic_label = (clean_chapter or clean_title or "Untitled").strip()
+    existing_topic_notes = list(
+        db.scalars(
+            select(NotebookNote)
+            .options(selectinload(NotebookNote.pages))
+            .where(
+                NotebookNote.class_id == user.class_id,
+                NotebookNote.subject == chosen_subject,
+            )
+        )
+    )
+    max_existing_page = 0
+    for etn in existing_topic_notes:
+        if (etn.chapter or etn.title or "Untitled").strip() == topic_label:
+            for ep in etn.pages:
+                if ep.page_number > max_existing_page:
+                    max_existing_page = ep.page_number
+
     note = NotebookNote(
         class_id=user.class_id,
         subject=chosen_subject,
         chapter=clean_chapter,
-        artifact_type=artifact_type if artifact_type in ARTIFACT_TYPES else "Class Notes",
+        artifact_type=valid_artifact,
         note_date=parsed_date,
         title=clean_title,
         content=clean_content,
@@ -581,7 +955,7 @@ async def create_notebook_note(
             db.add(
                 NotebookPage(
                     note_id=note.id,
-                    page_number=int(pg.get("page_number") or idx),
+                    page_number=max_existing_page + idx,
                     original_filename=str(pg.get("original_filename") or stored or f"page_{idx}"),
                     stored_filename=stored,
                     content_type=str(pg.get("content_type") or "application/octet-stream"),
@@ -593,7 +967,7 @@ async def create_notebook_note(
     db.commit()
 
     return RedirectResponse(
-        url=f"/notebooks/{quote(chosen_subject, safe='')}?notice=Note+added+to+{quote(chosen_subject, safe='')}+notebook.",
+        url=f"/notebooks/{quote(chosen_subject, safe='')}/view?topic={quote_plus(topic_label)}&notice=Saved+to+{quote_plus(topic_label)}.",
         status_code=303,
     )
 
@@ -640,7 +1014,10 @@ def get_notebook_page_original(
         path=file_path,
         media_type=pg.content_type or "application/octet-stream",
         filename=pg.original_filename,
-        headers={"Content-Disposition": f'{disposition}; filename="{pg.original_filename}"'},
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{pg.original_filename}"',
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
     )
 
 
@@ -666,8 +1043,9 @@ async def redo_notebook_page_ocr(
 
     pg.html_filename = res["html_filename"]
     db.commit()
+    topic_name = (pg.note.chapter or pg.note.title or "Untitled").strip()
     return RedirectResponse(
-        url=f"/notebooks/{quote(valid_subject, safe='')}?notice={quote_plus(res['message'])}",
+        url=f"/notebooks/{quote(valid_subject, safe='')}/view?topic={quote_plus(topic_name)}&notice={quote_plus(res['message'])}",
         status_code=303,
     )
 

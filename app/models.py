@@ -148,3 +148,27 @@ class NotebookAttachment(Base):
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     note: Mapped["NotebookNote"] = relationship("NotebookNote", back_populates="attachments")
+
+
+class NotebookTopicOrder(Base):
+    """Stores custom display order of topics inside a subject notebook's Table of Contents."""
+
+    __tablename__ = "notebook_topic_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id"), nullable=False, index=True)
+    subject: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    topic: Mapped[str] = mapped_column(String(200), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class TimetableSlot(Base):
+    """5-day x 9-period school timetable grid per class."""
+
+    __tablename__ = "timetable_slots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id"), nullable=False, index=True)
+    day_of_week: Mapped[str] = mapped_column(String(20), nullable=False, index=True)  # Monday..Friday
+    period_number: Mapped[int] = mapped_column(Integer, nullable=False)  # 1..9
+    subject: Mapped[str] = mapped_column(String(100), nullable=False, default="")

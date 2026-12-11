@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Design Timetable — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<div class="flex-between" style="margin-bottom:12px;">
+  <a href="/settings" class="btn btn-sm">&larr; Admin Settings</a>
+  <span class="badge badge-primary">5 Days × 9 Periods</span>
+</div>
+
+<div class="card">
+  <h1 class="card-title" style="font-size:1.15rem; margin-bottom:4px;">&#128197; Design School Timetable</h1>
+  <p class="text-muted" style="margin:0 0 14px; font-size:0.84rem;">
+    Fill in subjects for Monday–Friday across all 9 periods. Students &amp; parents can open this timetable in read-only mode from the top bar anywhere in the app.
+  </p>
+
+  <datalist id="subject-suggestions">
+    {% for s in subjects %}
+    <option value="{{ s }}"></option>
+    {% endfor %}
+    <option value="PT / Sports"></option>
+    <option value="Library"></option>
+    <option value="Lab"></option>
+    <option value="Art / Music"></option>
+    <option value="Assembly"></option>
+  </datalist>
+
+  <form method="post" action="/timetable/edit">
+    <div style="overflow-x:auto; margin-bottom:14px;">
+      <table class="tt-table">
+        <thead>
+          <tr>
+            <th>Period</th>
+            {% for day in days %}
+            <th>{{ day[:3] }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in periods %}
+          <tr>
+            <td class="tt-period-col"><strong>P{{ p }}</strong></td>
+            {% for day in days %}
+            <td>
+              <input
+                type="text"
+                name="slot_{{ day }}_{{ p }}"
+                value="{{ grid[day][p] }}"
+                list="subject-suggestions"
+                placeholder="—"
+                class="tt-input"
+              />
+            </td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button type="submit" class="btn btn-primary btn-block">Save Timetable</button>
+  </form>
+</div>
+{% endblock %}
