@@ -37,6 +37,14 @@ body {
   color: var(--text);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  max-width: 100vw;
+}
+
+img,
+canvas,
+iframe {
+  max-width: 100%;
 }
 
 a {
@@ -497,6 +505,7 @@ textarea.form-control {
   font-weight: 600;
   font-size: 0.94rem;
   word-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .check-meta {
@@ -561,6 +570,112 @@ textarea.form-control {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: #f8fafc;
+}
+
+/* Rendered Sarvam AI HTML Notes (Tables, Headings, Lists) */
+.note-html-content {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.note-html-content h1,
+.note-html-content h2,
+.note-html-content h3,
+.note-html-content h4 {
+  margin: 0.6em 0 0.35em;
+  line-height: 1.3;
+}
+
+.note-html-content p {
+  margin: 0.4em 0;
+}
+
+.note-html-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  background: #fff;
+  font-size: 0.86rem;
+}
+
+.note-html-content th,
+.note-html-content td {
+  border: 1px solid #cbd5e1;
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.note-html-content th {
+  background: var(--primary-soft);
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Per-Page Paginated HTML Iframe Viewer */
+.pager-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-bottom: 10px;
+}
+
+.pager-status {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.html-page-frame {
+  width: 100%;
+  min-height: 360px;
+  max-height: 680px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  display: block;
+}
+
+/* Queued Page Thumbnail & Crop/Rotate Modal */
+.page-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #e2e8f0;
+  flex-shrink: 0;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 540px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
 }
 
 .empty-state {

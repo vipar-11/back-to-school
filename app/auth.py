@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+from pathlib import Path
 import secrets
 from typing import Optional
 
@@ -7,20 +8,42 @@ from fastapi import Depends, HTTPException, Request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.config import PROJECT_ROOT, settings
 from app.database import get_db
 from app.models import User
 
 SESSION_COOKIE = "classhub_session"
 SESSION_MAX_AGE = 60 * 60 * 24 * 30  # 30 days
 
-# Ephemeral fallback signing key generated at startup when SECRET_KEY is empty
-_EPHEMERAL_SECRET = secrets.token_hex(32)
+_LOCAL_SECRET_FILE = PROJECT_ROOT / "data" / ".session_secret"
+_CACHED_SECRET: Optional[str] = None
+
+
+def _get_signing_secret() -> str:
+    global _CACHED_SECRET
+    if settings.secret_key.strip():
+        return settings.secret_key.strip()
+    if _CACHED_SECRET:
+        return _CACHED_SECRET
+    try:
+        if _LOCAL_SECRET_FILE.exists():
+            stored = _LOCAL_SECRET_FILE.read_text(encoding="utf-8").strip()
+            if stored:
+                _CACHED_SECRET = stored
+                return _CACHED_SECRET
+        _LOCAL_SECRET_FILE.parent.mkdir(parents=True, exist_ok=True)
+        generated = secrets.token_hex(32)
+        _LOCAL_SECRET_FILE.write_text(generated, encoding="utf-8")
+        _LOCAL_SECRET_FILE.chmod(0o600)
+        _CACHED_SECRET = generated
+        return _CACHED_SECRET
+    except OSError:
+        _CACHED_SECRET = secrets.token_hex(32)
+        return _CACHED_SECRET
 
 
 def _serializer() -> URLSafeTimedSerializer:
-    key = settings.secret_key.strip() or _EPHEMERAL_SECRET
-    return URLSafeTimedSerializer(key, salt="classhub-auth-v1")
+    return URLSafeTimedSerializer(_get_signing_secret(), salt="classhub-auth-v1")
 
 
 def hash_password(password: str) -> str:

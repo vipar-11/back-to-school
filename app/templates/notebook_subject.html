@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}{{ subject }} Notebook — {{ app_name }}{% endblock %}
+
+{% block content %}
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+{% if notice %}
+<div class="alert alert-success">{{ notice }}</div>
+{% endif %}
+
+<div class="flex-between" style="margin-bottom:12px;">
+  <a href="/" class="btn btn-sm">&larr; All Notebooks</a>
+  <a href="/notebooks/{{ subject_slug }}/add" class="btn btn-primary btn-sm">+ Add Note</a>
+</div>
+
+<div class="card">
+  <h1 class="card-title" style="font-size:1.15rem; margin-bottom:10px;">&#128211; {{ subject }} — Running Notebook</h1>
+  <form method="get" action="/notebooks/{{ subject_slug }}">
+    <div class="form-group">
+      <input
+        class="form-control"
+        name="q"
+        value="{{ q }}"
+        placeholder="Search notes, chapters, keywords..."
+      />
+    </div>
+    <div class="form-row form-row-2">
+      <div class="form-group mb-0">
+        <select class="form-control" name="chapter">
+          <option value="">All Chapters</option>
+          {% for ch in chapters %}
+          <option value="{{ ch }}" {% if selected_chapter == ch %}selected{% endif %}>{{ ch }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group mb-0">
+        <select class="form-control" name="artifact_type">
+          <option value="">All Artifact Types</option>
+          {% for art in artifact_types %}
+          <option value="{{ art }}" {% if selected_artifact == art %}selected{% endif %}>{{ art }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="flex-wrap mt-12">
+      <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+      {% if q or selected_chapter or selected_artifact %}
+      <a href="/notebooks/{{ subject_slug }}" class="btn btn-sm">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+{% if notes %}
+<div class="item-list">
+  {% for n in notes %}
+  <article class="card" style="margin-bottom:0;">
+    <div class="flex-between" style="margin-bottom:6px;">
+      <strong style="font-size:1rem;">{{ n.chapter or n.title }}</strong>
+      <span class="badge badge-primary">{{ n.artifact_type }}</span>
+    </div>
+    <div class="check-meta" style="margin-bottom:10px;">
+      <span class="badge">{{ n.note_date.strftime("%a, %d %b %Y") }}</span>
+      {% if n.pages %}
+      <span class="badge badge-primary">{{ n.pages|length }} page{% if n.pages|length != 1 %}s{% endif %}</span>
+      {% endif %}
+      <span class="text-muted" style="margin-left:auto;">by {{ n.created_by.display_name }}</span>
+    </div>
+
+    {% if n.content %}
+    <div style="margin-bottom:10px;">
+      {% if n.content|is_html %}
+      <div class="note-html-content">{{ n.content|safe_note_html }}</div>
+      {% else %}
+      <pre class="preview-box" style="background:var(--surface-alt); color:var(--text); border:1px solid var(--border);">{{ n.content }}</pre>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Per-Page Paginated Native Format Viewer (Image / PDF / Doc) -->
+    {% if n.pages %}
+    <div class="js-page-viewer" data-total="{{ n.pages|length }}">
+      {% if n.pages|length > 1 %}
+      <div class="pager-bar">
+        <button type="button" class="btn btn-sm js-pager-prev">&larr; Prev</button>
+        <div class="pager-status">
+          Page <strong class="js-pager-current">1</strong> of <strong>{{ n.pages|length }}</strong>
+        </div>
+        <button type="button" class="btn btn-sm js-pager-next">Next &rarr;</button>
+      </div>
+      {% endif %}
+
+      {% for pg in n.pages %}
+      {% set kind = native_kind(pg.original_filename) %}
+      <div class="js-page-slide {% if not loop.first %}hidden{% endif %}" data-page-idx="{{ loop.index0 }}">
+        <div class="flex-between" style="margin-bottom:8px;">
+          <span class="text-muted" style="font-size:0.8rem;">
+            Page {{ pg.page_number }} · {{ pg.original_filename }} ({{ pg.file_size|filesize }})
+          </span>
+          <div class="flex-wrap">
+            {% if pg.stored_filename %}
+            <a href="/notebook-pages/{{ pg.id }}/original" class="btn btn-sm">Download</a>
+            {% if user.role == 'admin' %}
+            <form method="post" action="/notebooks/{{ subject_slug }}/notes/{{ n.id }}/pages/{{ pg.id }}/redo-ocr" style="margin:0;">
+              <button type="submit" class="btn btn-sm">&#128260; Redo OCR</button>
+            </form>
+            {% endif %}
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Primary View: Native Format of the Uploaded Document -->
+        {% if kind == 'image' and pg.stored_filename %}
+        <a href="/notebook-pages/{{ pg.id }}/original?inline=true" target="_blank" rel="noopener noreferrer" title="Tap to open full-size image">
+          <img
+            src="/notebook-pages/{{ pg.id }}/original?inline=true"
+            alt="Page {{ pg.page_number }} — {{ pg.original_filename }}"
+            class="preview-img"
+            style="max-height:640px;"
+          />
+        </a>
+        {% elif kind == 'pdf' and pg.stored_filename %}
+        <iframe
+          class="html-page-frame"
+          src="/notebook-pages/{{ pg.id }}/original?inline=true"
+          title="Page {{ pg.page_number }} PDF"
+        ></iframe>
+        {% elif pg.html_filename %}
+        <iframe
+          class="html-page-frame"
+          src="/notebook-pages/{{ pg.id }}/html"
+          sandbox="allow-same-origin"
+          title="Page {{ pg.page_number }} Document"
+        ></iframe>
+        {% else %}
+        <div class="alert alert-info">
+          Uploaded file: <strong>{{ pg.original_filename }}</strong>. Use Download above to open.
+        </div>
+        {% endif %}
+
+        <!-- Admin-Only Collapsible OCR Output -->
+        {% if user.role == 'admin' and kind in ('image', 'pdf') and pg.html_filename %}
+        <details style="margin-top:8px; border:1px solid var(--border); border-radius:var(--radius-sm); padding:8px 10px; background:var(--surface-alt);">
+          <summary style="cursor:pointer; font-weight:600; font-size:0.84rem; color:var(--text-muted);">
+            Admin: View OCR Output (used for duplicate checks &amp; metadata)
+          </summary>
+          <iframe
+            class="html-page-frame"
+            style="margin-top:8px; min-height:260px;"
+            src="/notebook-pages/{{ pg.id }}/html"
+            sandbox="allow-same-origin"
+            title="Page {{ pg.page_number }} OCR"
+          ></iframe>
+        </details>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if user.role == 'admin' or n.created_by_id == user.id %}
+    <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+      <form method="post" action="/notebooks/{{ subject_slug }}/notes/{{ n.id }}/delete" style="margin:0;">
+        <button type="submit" class="btn btn-sm btn-danger">Delete Note</button>
+      </form>
+    </div>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <div class="empty-state">
+    <p style="margin-top:0;">No notes in the <strong>{{ subject }}</strong> notebook yet.</p>
+    <a href="/notebooks/{{ subject_slug }}/add" class="btn btn-primary btn-sm">+ Add First Note</a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

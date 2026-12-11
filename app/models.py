@@ -83,3 +83,68 @@ class UserChecklist(Base):
     post_id: Mapped[int] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"), nullable=False, index=True)
     is_done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class NotebookNote(Base):
+    """Text-first running notebook entry per subject with rich metadata."""
+
+    __tablename__ = "notebook_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id"), nullable=False, index=True)
+    subject: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    chapter: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    artifact_type: Mapped[str] = mapped_column(String(50), nullable=False, default="Class Notes")
+    note_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    source_filename: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    created_by: Mapped["User"] = relationship("User")
+    attachments: Mapped[list["NotebookAttachment"]] = relationship(
+        "NotebookAttachment",
+        back_populates="note",
+        cascade="all, delete-orphan",
+    )
+    pages: Mapped[list["NotebookPage"]] = relationship(
+        "NotebookPage",
+        back_populates="note",
+        order_by="NotebookPage.page_number.asc()",
+        cascade="all, delete-orphan",
+    )
+
+
+class NotebookPage(Base):
+    """Individual page of a notebook note: 1-to-1 original scan/doc + its own untouched HTML file."""
+
+    __tablename__ = "notebook_pages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    note_id: Mapped[int] = mapped_column(ForeignKey("notebook_notes.id", ondelete="CASCADE"), nullable=False, index=True)
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False, default="application/octet-stream")
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    html_filename: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    note: Mapped["NotebookNote"] = relationship("NotebookNote", back_populates="pages")
+
+
+class NotebookAttachment(Base):
+    """Original uploaded scan images or e-documents kept alongside OCR HTML notes."""
+
+    __tablename__ = "notebook_attachments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    note_id: Mapped[int] = mapped_column(ForeignKey("notebook_notes.id", ondelete="CASCADE"), nullable=False, index=True)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_filename: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False, default="application/octet-stream")
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    note: Mapped["NotebookNote"] = relationship("NotebookNote", back_populates="attachments")

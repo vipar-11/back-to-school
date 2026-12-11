@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
-  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/style.css?v=3" />
 </head>
 <body>
   {% if user %}
@@ -35,17 +35,20 @@
 
   {% if user %}
   <nav class="bottom-nav" aria-label="Primary Navigation">
-    <div class="bottom-nav-inner" style="grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 14px;">
-      <a href="/" class="btn {% if active_tab == 'browse' %}btn-primary{% endif %}" style="width:100%;">
-        &#128269; Browse &amp; Search
+    <div class="bottom-nav-inner" style="grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 8px 12px;">
+      <a href="/" class="btn {% if active_tab == 'notebooks' %}btn-primary{% endif %}" style="width:100%; font-size:0.84rem;">
+        &#128211; Notebooks
       </a>
-      <a href="/post" class="btn {% if active_tab == 'post' %}btn-primary{% endif %}" style="width:100%;">
-        + Post / Upload
+      <a href="/browse" class="btn {% if active_tab == 'browse' %}btn-primary{% endif %}" style="width:100%; font-size:0.84rem;">
+        &#128269; Browse
+      </a>
+      <a href="/post" class="btn {% if active_tab == 'post' %}btn-primary{% endif %}" style="width:100%; font-size:0.84rem;">
+        + Post
       </a>
     </div>
   </nav>
   {% endif %}
 
-  <script src="/static/js/app.js"></script>
+  <script src="/static/js/app.js?v=3"></script>
 </body>
 </html>

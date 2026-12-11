@@ -2,14 +2,15 @@
 
 A simple, mobile-first Python web application (**FastAPI + Jinja2 + self-contained CSS/JS + SQLite**) for students and parents to share, organize, and find class updates.
 
-## Simple 2-Screen Design
+## Core Screens
 - **Zero External CDN Dependencies:** Self-contained CSS and vanilla JS so it loads reliably even in offline or sandboxed environments.
 - **Simple Sign Up:** Invite code, name, username, and password — no extra upfront configuration.
-- **Two Core Screens Post-Login:**
-  1. **Browse & Search (`/`):** View, filter (by category & subject), search (by keyword/tag), and check off items in one unified feed. Tap any post to view full details, inline text/image previews, and file downloads.
-  2. **Post / Upload (`/post`):** One unified interface to post homework, reminders, class notes, worksheets, exam portions, daily recaps, or school info — with multi-file upload support (**text, Markdown, CSV, images, PDFs, MS Office `.doc/.docx/.xls/.xlsx/.ppt/.pptx`**, etc.).
-     - **With AI (Optional):** Paste raw text and click **Auto-Categorize with AI** to automatically fill category, subject, title, date, and tags.
-     - **Without AI (Manual Mode):** Leave `AI_API_KEY` empty and fill the same clean form manually.
+- **Three Clear Screens Post-Login:**
+  1. **Notebooks (`/notebooks`):** Clickable **Running Notebook per Subject**. Browse/search old notes by chapter or artifact type, or add new text notes with metadata (`date`, `subject`, `chapter`, `artifact_type`).
+     - **Text-First + Sarvam AI OCR:** `.txt`/`.md` uploads convert directly offline; scanned images/PDFs convert to text via **Sarvam AI OCR** when `SARVAM_API_KEY` is configured (with graceful manual fallback).
+     - **Bag-of-Words Checks & Balances (No RAG):** Automatically checks for duplicate notes in the same subject and alerts if the note text looks more relevant to a different subject.
+  2. **Browse & Search (`/`):** View, filter, search, and check off class posts in one unified feed.
+  3. **Post / Upload (`/post`):** One unified interface to post homework, reminders, worksheets, or announcements — with optional OpenAI-compatible AI Auto-Categorize.
 - **Clean Start (No Pre-Populated Data):** Starts with an empty database and a first-time admin setup flow at `/auth`.
 
 ## Quick Start
@@ -29,11 +30,12 @@ uvicorn app.main:app --reload --port 8000
 Open `http://127.0.0.1:8000` in your browser.
 
 ## Configuration (`config.ini` + `.env`)
-- **Application settings** (app name, database URL, upload directory, AI provider base URL & model) live in `config.ini`.
-- **Only the API key** lives in `.env` (gitignored):
+- **Application settings** (app name, database URL, upload directory, AI provider base URL & model, Sarvam AI OCR endpoint & language, Bag-of-Words duplicate threshold) live in `config.ini`.
+- **Only API keys** live in `.env` (gitignored):
 
 ```env
 AI_API_KEY=fake-api-key-replace-me
+SARVAM_API_KEY=fake-sarvam-key-replace-me
 ```
 
 And point `config.ini` to any OpenAI-compatible provider (OpenAI, Groq, DeepSeek, Ollama, etc.):

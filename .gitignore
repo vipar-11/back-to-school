@@ -226,4 +226,5 @@ __marimo__/
 *.db
 *.sqlite
 uploads/
+data/.session_secret
 

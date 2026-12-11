@@ -8,7 +8,7 @@
 
 <!-- Search & Filters -->
 <div class="card">
-  <form method="get" action="/">
+  <form method="get" action="/browse">
     <div class="form-group">
       <input
         class="form-control"
@@ -44,7 +44,7 @@
     <div class="flex-wrap mt-12">
       <button type="submit" class="btn btn-primary btn-sm">Search / Filter</button>
       {% if q or selected_category or selected_subject or sort == 'date' %}
-      <a href="/" class="btn btn-sm">Clear</a>
+      <a href="/browse" class="btn btn-sm">Clear</a>
       {% endif %}
     </div>
   </form>
@@ -52,10 +52,10 @@
 
 <!-- Quick Category Pills -->
 <div class="tabs">
-  <a href="/" class="tab-pill {% if not selected_category %}active{% endif %}">All</a>
+  <a href="/browse" class="tab-pill {% if not selected_category %}active{% endif %}">All</a>
   {% for cat in categories %}
   <a
-    href="/?category={{ cat | urlencode }}{% if selected_subject %}&subject={{ selected_subject | urlencode }}{% endif %}{% if q %}&q={{ q | urlencode }}{% endif %}"
+    href="/browse?category={{ cat | urlencode }}{% if selected_subject %}&subject={{ selected_subject | urlencode }}{% endif %}{% if q %}&q={{ q | urlencode }}{% endif %}"
     class="tab-pill {% if selected_category == cat %}active{% endif %}"
   >
     {{ cat }}

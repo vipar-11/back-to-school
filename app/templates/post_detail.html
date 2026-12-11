@@ -7,7 +7,7 @@
 {% endif %}
 
 <div class="flex-between" style="margin-bottom:12px;">
-  <a href="/" class="btn btn-sm">&larr; Back to Browse</a>
+  <a href="/browse" class="btn btn-sm">&larr; Back to Browse</a>
   {% if user.role == 'admin' or post.created_by_id == user.id %}
   <form method="post" action="/posts/{{ post.id }}/delete" style="margin:0;">
     <button type="submit" class="btn btn-sm btn-danger">Delete</button>

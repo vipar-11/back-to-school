@@ -25,7 +25,7 @@ class AICategorizeRequest(BaseModel):
     raw_text: str
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/browse", response_class=HTMLResponse)
 def browse_posts(
     request: Request,
     q: str = Query(default=""),
@@ -290,4 +290,4 @@ def delete_post(
             delete_stored_file(att.stored_filename)
         db.delete(post)
         db.commit()
-    return RedirectResponse(url="/?notice=Post+deleted.", status_code=303)
+    return RedirectResponse(url="/browse?notice=Post+deleted.", status_code=303)
